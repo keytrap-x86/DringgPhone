@@ -109,16 +109,26 @@ func (l SplitLayout) NavVariant() NavVariant {
 // The widths always add up to w or less, down to a width of 0, so no width
 // from 320 to 1600 makes the layout overflow. Pure.
 func SplitWidths(w float32, mode LayoutMode) (nav, list, detail float32) {
+	return SplitWidthsCompact(w, mode, false)
+}
+
+// SplitWidthsCompact returns the pane widths of a mode, using the compact rail
+// widths when compact mode is active. Pure.
+func SplitWidthsCompact(w float32, mode LayoutMode, compact bool) (nav, list, detail float32) {
 	if w < 0 || w != w {
 		w = 0
 	}
+	railW, railLabelsW := tokens.NavRailWidth, tokens.NavRailWidthLabels
+	if compact {
+		railW, railLabelsW = tokens.CompactNavRailWidth, tokens.CompactNavRailWidthLabels
+	}
 	switch mode {
 	case ModeMedium, ModeWide:
-		nav = tokens.NavRailWidth
+		nav = railW
 		list = float32(math.Floor(float64((w - nav) * tokens.ListPaneFraction)))
 		list = min(max(list, tokens.ListPaneMin), tokens.ListPaneMax)
 		if mode == ModeWide {
-			nav, list = tokens.NavRailWidthLabels, tokens.ListPaneMax
+			nav, list = railLabelsW, tokens.ListPaneMax
 		}
 		nav = min(nav, w)
 		list = min(list, w-nav)
@@ -204,7 +214,7 @@ func SplitView(c *ui.Context, p SplitViewProps) SplitViewResult {
 			pane = PaneDetail
 		}
 	}
-	nav, list, detail := SplitWidths(w, mode)
+	nav, list, detail := SplitWidthsCompact(w, mode, env.Compact)
 	l := SplitLayout{Mode: mode, Width: w, NavWidth: nav, ListWidth: list, DetailWidth: detail, ShowDetail: p.ShowDetail}
 	res.Layout = l
 	call := func(f func(SplitLayout)) {

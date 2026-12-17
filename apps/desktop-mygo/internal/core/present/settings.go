@@ -298,6 +298,8 @@ const (
 	PrefAutoRecord = "autoRecord"
 	// PrefRecordingFolder: custom folder for local WAV recordings; empty uses the default <DataDir>/recordings.
 	PrefRecordingFolder = "recordingFolder"
+	// PrefCompactMode: tighten padding, gaps, and row spacing across desktop screens. Default off.
+	PrefCompactMode = "compactMode"
 )
 
 // NewAppPreferences binds the preferences store to an identity.
@@ -353,6 +355,16 @@ func (p *AppPreferences) AutoRecord() bool {
 // SetAutoRecord stores the choice.
 func (p *AppPreferences) SetAutoRecord(v bool) {
 	platform.SetBool(p.prefs, p.key(PrefAutoRecord), v)
+}
+
+// CompactMode: tighten padding, gaps, and row spacing across desktop screens. Default off.
+func (p *AppPreferences) CompactMode() bool {
+	return platform.GetBool(p.prefs, p.key(PrefCompactMode)).UnwrapOr(false)
+}
+
+// SetCompactMode stores the choice.
+func (p *AppPreferences) SetCompactMode(v bool) {
+	platform.SetBool(p.prefs, p.key(PrefCompactMode), v)
 }
 
 // RecordingFolder returns the user's custom recordings directory, or "" for the default folder.

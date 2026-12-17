@@ -305,6 +305,11 @@ func dialFieldBody(c *ui.Context, env theme.Env, p *DialFieldProps, w float32, r
 	maxRows = min(maxRows, tokens.SuggestionMaxRowsLimit)
 
 	boxH := tokens.DialFieldHeight
+	padX := tokens.DialFieldPadX
+	if env.Compact {
+		boxH = tokens.CompactDialFieldHeight
+		padX = tokens.CompactDialFieldPadX
+	}
 	numberLike := p.NumberLike
 	if numberLike == nil {
 		numberLike = DefaultNumberLike
@@ -324,7 +329,7 @@ func dialFieldBody(c *ui.Context, env theme.Env, p *DialFieldProps, w float32, r
 		field = Input(c, InputProps{Key: "input", Value: p.Value, Placeholder: p.Placeholder, AccessLabel: p.AccessLabel, Height: boxH,
 			Text: &style, Disabled: p.Disabled, Invalid: p.Invalid, AutoFocus: p.AutoFocus, NoSuggestions: true})
 		field = Probe(c, p.Probe, field)
-		field = field.Padding(0, tokens.DialFieldPadX+tokens.DialFieldButton, 0, tokens.DialFieldPadX)
+		field = field.Padding(0, padX+tokens.DialFieldButton, 0, padX)
 		if env.HighContrast && field.Focused() {
 			hcInputOutline(c, env) // see SearchField
 		}
@@ -333,7 +338,7 @@ func dialFieldBody(c *ui.Context, env theme.Env, p *DialFieldProps, w float32, r
 			// 28 DIPs, which "Number, SIP address or name" does not fit at 360; the
 			// element's own placeholder stays, transparent, for assistive technology.
 			field = field.PlaceholderColor(ui.Transparent)
-			ui.Row(c.Key("ph")).Absolute().Left(tokens.DialFieldPadX).Right(tokens.DialFieldPadX + tokens.DialFieldButton).Top(0).Bottom(0).AlignItems(ui.Center).
+			ui.Row(c.Key("ph")).Absolute().Left(padX).Right(padX + tokens.DialFieldButton).Top(0).Bottom(0).AlignItems(ui.Center).
 				IgnoreInput(true).AccessHidden(true).Children(func() {
 				Text(c, p.Placeholder, tokens.DialPlaceholder).SingleLine().TextColor(env.P.TextMuted)
 			})
@@ -448,7 +453,11 @@ func dialFieldBody(c *ui.Context, env theme.Env, p *DialFieldProps, w float32, r
 		var maxH float32
 		if winH > 0 && res.FieldRect.H > 0 {
 			below := winH - (res.FieldRect.Y + res.FieldRect.H) - tokens.SuggestionPopupOffset - tokens.PopoverEdgeGap
-			minH := tokens.SuggestionRowHeight + 2*tokens.SuggestionPad + 2*tokens.BorderWidth
+			sugRowH := tokens.SuggestionRowHeight
+			if env.Compact {
+				sugRowH = tokens.CompactSuggestionRowHeight
+			}
+			minH := sugRowH + 2*tokens.SuggestionPad + 2*tokens.BorderWidth
 			maxH = max(minH, below)
 		}
 		ui.Overlay(c, func() {
@@ -499,6 +508,14 @@ func suggestionList(c *ui.Context, env theme.Env, p *DialFieldProps, st *dialSta
 			res.Accept = i - off
 		}
 	}
+	sugRowH, sugGap := tokens.SuggestionRowHeight, tokens.SuggestionGap
+	sugPadY, sugPadX := tokens.SuggestionRowPadY, tokens.SuggestionRowPadX
+	sugHeadH, sugHeadTop := tokens.SuggestionHeadingH, tokens.SuggestionHeadingTop
+	if env.Compact {
+		sugRowH, sugGap = tokens.CompactSuggestionRowHeight, tokens.CompactSuggestionGap
+		sugPadY, sugPadX = tokens.CompactSuggestionRowPadY, tokens.CompactSuggestionRowPadX
+		sugHeadH, sugHeadTop = tokens.CompactSuggestionHeadingH, tokens.CompactSuggestionHeadingTop
+	}
 	total := len(rows) + off
 	row := func(i int, key any, leading func(bg ui.Color), name, addr, statusLabel, hint, access string) {
 		e := ui.ButtonBase(c.Key(key))
@@ -511,7 +528,7 @@ func suggestionList(c *ui.Context, env theme.Env, p *DialFieldProps, st *dialSta
 			hoveredNow = i
 		}
 		e = e.Role(ui.RoleOption).PositionInSet(i+1, total).Label(access).Checked(hl).AccessSelected(hl).KeepFocus().TabStop(false).FocusRing(false).AlignSelf(ui.Stretch).
-			MinHeight(tokens.SuggestionRowHeight).AlignItems(ui.Center).Gap(tokens.SuggestionGap).Padding(tokens.SuggestionRowPadY, tokens.SuggestionRowPadX).
+			MinHeight(sugRowH).AlignItems(ui.Center).Gap(sugGap).Padding(sugPadY, sugPadX).
 			Radius(tokens.Radius).Cursor(ui.CursorPointer).Background(fade(e, env, "bg", bg))
 		e.Children(func() {
 			if hl {
@@ -555,7 +572,7 @@ func suggestionList(c *ui.Context, env theme.Env, p *DialFieldProps, st *dialSta
 	for j, s := range rows {
 		if s.Group != "" && s.Group != group {
 			Text(c, s.Group, tokens.MenuHeading).TextColor(env.P.TextMuted).Role(ui.RoleHeading).Level(3).
-				MinHeight(tokens.SuggestionHeadingH).Padding(tokens.SuggestionHeadingTop, tokens.SuggestionRowPadX, 0, tokens.SuggestionRowPadX)
+				MinHeight(sugHeadH).Padding(sugHeadTop, sugPadX, 0, sugPadX)
 		}
 		group = s.Group
 		access := s.AccessLabel

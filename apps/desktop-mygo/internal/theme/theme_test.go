@@ -284,3 +284,35 @@ func TestBuildSetsTheToolkitFocusToTheFocusToken(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactModeThemeSpacing(t *testing.T) {
+	normal := BuildWith(false, ui.Preferences{}, false)
+	compact := BuildWith(false, ui.Preferences{}, true)
+	if normal.Spacing != tokens.ThemeSpacingDefault {
+		t.Errorf("default Spacing = %v, want %v", normal.Spacing, tokens.ThemeSpacingDefault)
+	}
+	if compact.Spacing != tokens.ThemeSpacingCompact {
+		t.Errorf("compact Spacing = %v, want %v", compact.Spacing, tokens.ThemeSpacingCompact)
+	}
+	m := NewManager(&prefs.Memory{}, testKey, nil)
+	wantCompact := false
+	var env Env
+	tt := ui.NewTester(func(c *ui.Context) {
+		env = m.ApplyWith(c, wantCompact)
+		ui.Text(c, "x")
+	}, 100, 40)
+	tt.Frame()
+	if env.Compact {
+		t.Fatal("default ApplyWith(false) returned Compact=true")
+	}
+	wantCompact = true
+	tt.Frame()
+	if !env.Compact {
+		t.Fatal("ApplyWith(true) returned Compact=false")
+	}
+	wantCompact = false
+	tt.Frame()
+	if env.Compact {
+		t.Fatal("ApplyWith(false) did not restore Compact=false")
+	}
+}

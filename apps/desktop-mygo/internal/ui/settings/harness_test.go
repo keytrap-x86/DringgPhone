@@ -211,6 +211,12 @@ func (c *core) SetAutoRecord(on bool, done func()) {
 	c.slow(func(e *app.Env) func() { e.Prefs.SetAutoRecord(on); return done })
 }
 
+func (c *core) SetCompactMode(on bool, done func()) {
+	c.logf("compact-mode %t", on)
+	c.Fake.SetCompactMode(on)
+	c.slow(func(e *app.Env) func() { e.Prefs.SetCompactMode(on); return done })
+}
+
 func (c *core) SetRecordingFolder(dir string, done func()) {
 	c.logf("recording-folder %s", dir)
 	c.Fake.SetRecordingFolder(dir)

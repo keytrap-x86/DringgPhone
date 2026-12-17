@@ -49,3 +49,39 @@ func TestVoiceVisualizerPreferencePublishedSavedAndRead(t *testing.T) {
 	}
 	h.quit()
 }
+
+// The compact mode preference defaults to off, is published at once in Snapshot.CompactMode, and is persisted on the slow lane.
+func TestCompactModePreferencePublishedSavedAndRead(t *testing.T) {
+	h := newHarness(t)
+	c := h.up()
+	h.waitRunning()
+	if c.Snapshot().CompactMode {
+		t.Fatal("default CompactMode = true, want false")
+	}
+	saved := make(chan struct{}, 1)
+	c.SetCompactMode(true, func() { saved <- struct{}{} })
+	if !c.Snapshot().CompactMode {
+		t.Fatal("CompactMode not published at once")
+	}
+	select {
+	case <-saved:
+	case <-time.After(3 * time.Second):
+		t.Fatal("compactMode was not persisted")
+	}
+	if !c.appPrefs.CompactMode() {
+		t.Fatal("compactMode not saved to appPrefs")
+	}
+	c.SetCompactMode(false, func() { saved <- struct{}{} })
+	if c.Snapshot().CompactMode {
+		t.Fatal("CompactMode=false not published at once")
+	}
+	select {
+	case <-saved:
+	case <-time.After(3 * time.Second):
+		t.Fatal("compactMode=false was not persisted")
+	}
+	if c.appPrefs.CompactMode() {
+		t.Fatal("compactMode=false not saved to appPrefs")
+	}
+	h.quit()
+}

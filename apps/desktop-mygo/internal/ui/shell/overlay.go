@@ -133,7 +133,8 @@ func (w *Window) quitDialog(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 	r := kit.Dialog(c, kit.DialogProps{
 		Open: &w.quitOpen, Key: "quit", Variant: kit.DialogSmall, Title: msg, Description: uistr.T(loc, uistr.QuitCancelHint),
 		Body: func() {
-			ui.Column(c.Key("quit-body")).AlignItems(ui.Stretch).Gap(vm.Gap).Children(func() {
+			sp := vm.Space(env)
+			ui.Column(c.Key("quit-body")).AlignItems(ui.Stretch).Gap(sp.Gap).Children(func() {
 				if w.ringing() {
 					if b, ok := present.IncomingBanner(loc, w.snap.State, intents.AccountTitleIn).Get(); ok {
 						w.incomingCard(c, loc, b, kit.IncomingBanner, 0, formHosted)
@@ -144,7 +145,7 @@ func (w *Window) quitDialog(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 					w.hostedTakeOver(c, env, loc)
 				}
 				// stacked, full width: the label of the confirming button must never be cut at a narrow window
-				ui.Column(c.Key("quit-buttons")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+				ui.Column(c.Key("quit-buttons")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 					cb := kit.Button(c, kit.ButtonProps{Key: "quit-cancel", Label: loc.T(i18n.Cancel), Variant: kit.VariantOutline, StrongFocus: true})
 					if !w.ringing() {
 						cb = cb.AutoFocus()

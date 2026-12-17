@@ -183,18 +183,28 @@ func NavBar(c *ui.Context, p NavBarProps) NavBarResult {
 		navBG = env.P.SurfaceRaised
 	}
 	scaled := textScale(c) > 1
+	bottomH := tokens.NavBottomHeight
+	railW, railLabelsW := tokens.NavRailWidth, tokens.NavRailWidthLabels
+	railItemH, railPad, railGap := tokens.NavRailItemHeight, tokens.NavRailPad, tokens.NavRailGap
+	railLabelGap, railItemPadX := tokens.NavRailLabelGap, tokens.NavRailItemPadX
+	if env.Compact {
+		bottomH = tokens.CompactNavBottomHeight
+		railW, railLabelsW = tokens.CompactNavRailWidth, tokens.CompactNavRailWidthLabels
+		railItemH, railPad, railGap = tokens.CompactNavRailItemHeight, tokens.CompactNavRailPad, tokens.CompactNavRailGap
+		railLabelGap, railItemPadX = tokens.CompactNavRailLabelGap, tokens.CompactNavRailItemPadX
+	}
 	outer := ui.Box(cc).Role(ui.RoleNavigation).Label(p.AccessLabel).Background(navBG).Shrink(0)
 	if bottom {
 		if scaled {
-			outer = outer.MinHeight(tokens.NavBottomHeight)
+			outer = outer.MinHeight(bottomH)
 		} else {
-			outer = outer.Height(tokens.NavBottomHeight)
+			outer = outer.Height(bottomH)
 		}
 		outer = outer.AlignSelf(ui.Stretch).BorderWidth(tokens.BorderWidth, 0, 0, 0).BorderColor(env.P.Border)
 	} else {
-		w := tokens.NavRailWidth
+		w := railW
 		if p.Variant == NavRailLabels {
-			w = tokens.NavRailWidthLabels
+			w = railLabelsW
 		}
 		outer = outer.Width(w).AlignSelf(ui.Stretch).BorderWidth(0, tokens.BorderWidth, 0, 0).BorderColor(env.P.Border)
 	}
@@ -206,7 +216,7 @@ func NavBar(c *ui.Context, p NavBarProps) NavBarResult {
 			list = list.Fill().Padding(0)
 		} else {
 			// The 1 DIP right border is part of the 56 or 176: pad 1 less there so the items are 40 and 160 wide.
-			list = list.Column().Fill().Padding(tokens.NavRailPad, tokens.NavRailPad-tokens.BorderWidth, tokens.NavRailPad, tokens.NavRailPad).Gap(tokens.NavRailGap)
+			list = list.Column().Fill().Padding(railPad, railPad-tokens.BorderWidth, railPad, railPad).Gap(railGap)
 		}
 		list.Children(func() {
 			for i, it := range p.Items {
@@ -228,14 +238,14 @@ func NavBar(c *ui.Context, p NavBarProps) NavBarResult {
 				case bottom:
 					tab = tab.Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).Column().AlignItems(ui.Center).Justify(ui.Center).Gap(tokens.NavBottomLabelGap).Padding(0, tokens.NavBottomItemPadX)
 				case p.Variant == NavRail:
-					tab = tab.Height(tokens.NavRailItemHeight).AlignSelf(ui.Stretch).AlignItems(ui.Center).Justify(ui.Center)
+					tab = tab.Height(railItemH).AlignSelf(ui.Stretch).AlignItems(ui.Center).Justify(ui.Center)
 				default:
 					if scaled {
-						tab = tab.MinHeight(tokens.NavRailItemHeight).Padding(tokens.CallGapSmall, tokens.NavRailItemPadX)
+						tab = tab.MinHeight(railItemH).Padding(tokens.CallGapSmall, railItemPadX)
 					} else {
-						tab = tab.Height(tokens.NavRailItemHeight).Padding(0, tokens.NavRailItemPadX)
+						tab = tab.Height(railItemH).Padding(0, railItemPadX)
 					}
-					tab = tab.AlignSelf(ui.Stretch).AlignItems(ui.Center).Gap(tokens.NavRailLabelGap)
+					tab = tab.AlignSelf(ui.Stretch).AlignItems(ui.Center).Gap(railLabelGap)
 				}
 				if it.Disabled {
 					tab = tab.Opacity(tokens.DisabledOpacityBar)
@@ -327,9 +337,13 @@ func navBadge(c *ui.Context, env theme.Env, n int, tone NavBadgeTone, place badg
 	fill, text := NavBadgeColors(env, tone)
 	b := ui.Row(c.Key("badge")).MinHeight(tokens.NavBadgeHeight).MinWidth(tokens.NavBadgeMinWidth).Padding(0, tokens.NavBadgePadX).
 		Shrink(0).Center().Radius(tokens.NavBadgeHeight / 2).Background(fill).TextColor(text).IgnoreInput(true).AccessHidden(true)
+	overhangY := tokens.NavBadgeOverhang
+	if env.Compact {
+		overhangY = tokens.NavBadgeOverhang - tokens.TabsIndicatorHeight
+	}
 	switch place {
 	case badgeCornerMid:
-		b = b.Absolute().Top(-tokens.NavBadgeOverhang).Left(tokens.NavIconSize - tokens.NavBadgeOverhang)
+		b = b.Absolute().Top(-overhangY).Left(tokens.NavIconSize - tokens.NavBadgeOverhang)
 	case badgeCornerEdge:
 		b = b.Absolute().Top(0).Right(tokens.NavBadgeEdgeRight)
 	}
@@ -343,9 +357,13 @@ func navRingBadge(c *ui.Context, env theme.Env, place badgePlace) {
 	size := tokens.NavRingBadgeSize
 	b := ui.Row(c.Key("badge")).Size(size, size).Shrink(0).Center().Radius(size / 2).
 		Background(env.P.SuccessSolid).TextColor(env.P.OnSuccess).IgnoreInput(true).AccessHidden(true)
+	overhangY := tokens.NavBadgeOverhang
+	if env.Compact {
+		overhangY = tokens.NavBadgeOverhang - tokens.TabsIndicatorHeight
+	}
 	switch place {
 	case badgeCornerMid:
-		b = b.Absolute().Top(-tokens.NavBadgeOverhang).Left(tokens.NavIconSize - tokens.NavBadgeOverhang)
+		b = b.Absolute().Top(-overhangY).Left(tokens.NavIconSize - tokens.NavBadgeOverhang)
 	case badgeCornerEdge:
 		b = b.Absolute().Top(0).Right(tokens.NavBadgeEdgeRight)
 	}

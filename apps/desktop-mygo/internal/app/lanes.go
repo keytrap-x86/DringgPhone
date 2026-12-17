@@ -795,6 +795,20 @@ func (c *Core) SetKeyTones(on bool, done func()) {
 		})
 }
 
+// SetCompactMode saves the compact spacing preference. It applies at once (Snapshot.CompactMode);
+// the file is written on the slow lane, done is called afterwards.
+func (c *Core) SetCompactMode(on bool, done func()) {
+	if c.compactMode.Swap(on) != on {
+		c.signalUI() // Snapshot.CompactMode
+	}
+	Run(c, func(e *Env) (struct{}, error) { e.Prefs.SetCompactMode(on); return struct{}{}, nil },
+		func(struct{}, error) {
+			if done != nil {
+				done()
+			}
+		})
+}
+
 // PlayKeyTone plays the tone of a dial key (0-9, "*", "#") on the system default output, when the preference is on and
 // the app has a player (none with null audio, without the OS integrations or before they are built). It is feedback for
 // the user only and sends nothing to a call. Cheap and never blocks: safe on the UI goroutine.

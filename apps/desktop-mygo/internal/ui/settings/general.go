@@ -30,7 +30,7 @@ type general struct {
 	// voice is the index the voice visualizer's segmented control edits.
 	voice int
 
-	tray, keep, auto flag
+	tray, keep, auto, compact flag
 	// asking marks the call-link registration in flight.
 	asking bool
 }
@@ -50,6 +50,7 @@ func (d *Dest) generalPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 		d.scroll(c, f, "general-scroll", func(inner float32) {
 			d.header(c, env, loc, f, present.SettingsPaneGeneral.Title(loc))
 			d.appearanceSection(c, env, loc)
+			d.compactSection(c, env, loc, f)
 			d.voiceSection(c, env, loc, f)
 			d.updatesSection(c, env, loc, f)
 			d.osSections(c, env, loc, f)
@@ -82,6 +83,19 @@ func (d *Dest) appearanceSection(c *ui.Context, env theme.Env, loc i18n.Localize
 				OnDismiss: func() { d.gen.err = domain.None[domain.PresentableError]() }, DismissLabel: loc.T(i18n.Dismiss)})
 		}
 		help(c, env, loc.T(i18n.AppearanceSystemNote))
+	})
+}
+
+// compactSection is the compact-mode switch: it tightens padding, gaps, and row heights across screens at once
+// (Snapshot.CompactMode) and is saved through the core.
+func (d *Dest) compactSection(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	section(c, "compact-mode", tr(loc, kCompactMode), func() {
+		on := d.gen.compact.value(f.Snap.CompactMode)
+		if toggleRow(c, "compact-mode-on", tr(loc, kCompactModeToggle), &on, false) {
+			d.gen.compact.set(on)
+			d.core.SetCompactMode(on, func() { d.gen.compact.done() })
+		}
+		help(c, env, tr(loc, kCompactModeNote))
 	})
 }
 

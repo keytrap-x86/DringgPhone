@@ -100,7 +100,8 @@ func (d *Dest) updateNotes(c *ui.Context, env theme.Env, loc i18n.Localizer, st 
 	if len(lines) == 0 {
 		return
 	}
-	ui.Column(c.Key("updates-notes")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("updates-notes")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 		kit.Text(c, tr(loc, kUpdNotes), tokens.FieldHelp)
 		for i, line := range lines {
 			help(c.Key(i), env, line)

@@ -76,7 +76,11 @@ func ShortcutSheet(c *ui.Context, p ShortcutSheetProps) ui.Element {
 	if p.Key != nil {
 		cc = c.Key(p.Key)
 	}
-	list := ui.Column(cc).AlignSelf(ui.Stretch).Gap(tokens.ShortcutGroupGap)
+	groupGap, rowH := tokens.ShortcutGroupGap, tokens.ShortcutRowH
+	if env.Compact {
+		groupGap, rowH = tokens.CompactShortcutGroupGap, tokens.CompactShortcutRowH
+	}
+	list := ui.Column(cc).AlignSelf(ui.Stretch).Gap(groupGap)
 	if p.AccessLabel != "" {
 		list = list.Role(ui.RoleGroup).Label(p.AccessLabel).Focusable().Radius(tokens.Radius)
 	}
@@ -85,7 +89,7 @@ func ShortcutSheet(c *ui.Context, p ShortcutSheetProps) ui.Element {
 			ui.Column(c.Key(gi)).AlignSelf(ui.Stretch).Role(ui.RoleGroup).Label(g.Title).Children(func() {
 				Text(c, g.Title, tokens.MenuHeading).TextColor(env.P.TextMuted).Role(ui.RoleHeading).Level(3).Margin(0, 0, tokens.CallGapSmall, 0)
 				for i, it := range g.Items {
-					row := ui.Row(c.Key(i)).AlignSelf(ui.Stretch).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(tokens.CallGapNormal).MinHeight(tokens.ShortcutRowH).Padding(tokens.CallGapTight, 0)
+					row := ui.Row(c.Key(i)).AlignSelf(ui.Stretch).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(tokens.CallGapNormal).MinHeight(rowH).Padding(tokens.CallGapTight, 0)
 					if i > 0 {
 						row = Rule(row, env, RuleTop, false)
 					}

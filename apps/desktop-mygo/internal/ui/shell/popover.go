@@ -69,9 +69,10 @@ func (w *Window) statusBody(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 			issues = append(issues, b)
 		}
 	}
-	ui.Column(c.Key("status-body")).AlignItems(ui.Stretch).Gap(vm.Gap).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("status-body")).AlignItems(ui.Stretch).Gap(sp.Gap).Children(func() {
 		if len(issues) > 0 {
-			ui.Column(c.Key("issues")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+			ui.Column(c.Key("issues")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 				kit.Text(c, uistr.T(loc, uistr.StatusIssues), tokens.FieldLabel)
 				for i, b := range issues {
 					w.issueRow(c, env, loc, i, b)
@@ -114,7 +115,8 @@ func (w *Window) issueRow(c *ui.Context, env theme.Env, loc i18n.Localizer, i in
 	if b.Severity == kit.BandDanger {
 		col = env.P.Danger
 	}
-	ui.Row(c.Key(i)).AlignItems(ui.Start).Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(env)
+	ui.Row(c.Key(i)).AlignItems(ui.Start).Gap(sp.GapSmall).Children(func() {
 		ui.Icon(c, b.Icon).FontSize(tokens.StateIconSize).Shrink(0).TextColor(col).AccessHidden(true)
 		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			kit.Text(c, b.Message, tokens.Body).Role(ui.RoleStatus)
@@ -129,8 +131,9 @@ func (w *Window) issueRow(c *ui.Context, env theme.Env, loc i18n.Localizer, i in
 }
 
 func (w *Window) accountRow(c *ui.Context, env theme.Env, loc i18n.Localizer, a vm.Account) {
-	ui.Column(c.Key(a.Profile)).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
-		ui.Row(c.Key("head")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key(a.Profile)).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
+		ui.Row(c.Key("head")).AlignItems(ui.Center).Gap(sp.GapSmall).Children(func() {
 			kit.Text(c, a.Title, tokens.CardTitle).Grow(1).MinWidth(0)
 			kit.Badge(c, kit.BadgeProps{Label: a.Pill.Text, Variant: a.PillVariant, Icon: a.PillIcon})
 		})
@@ -153,7 +156,7 @@ func (w *Window) accountRow(c *ui.Context, env theme.Env, loc i18n.Localizer, a 
 					w.techOpen[a.Profile] = open
 				}
 			}
-			ui.Row(c.Key("notice")).Wrap().Gap(vm.GapSmall).Children(func() {
+			ui.Row(c.Key("notice")).Wrap().Gap(sp.GapSmall).Children(func() {
 				for _, act := range n.Actions {
 					switch act {
 					case present.NoticeEdit:
@@ -195,7 +198,8 @@ func (w *Window) retryRegistration(profile domain.UUID) {
 // ringBlock says where the calls of an account ring and offers the choice (UI-081..084).
 func (w *Window) ringBlock(c *ui.Context, env theme.Env, loc i18n.Localizer, a vm.Account) {
 	r := a.Ring
-	ui.Column(c.Key("ring")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("ring")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 		text := r.Text
 		if r.Pending {
 			text += " · " + loc.T(i18n.SwitchingDevices)
@@ -204,7 +208,7 @@ func (w *Window) ringBlock(c *ui.Context, env theme.Env, loc i18n.Localizer, a v
 		if r.Error != "" {
 			kit.Text(c, r.Error, tokens.FieldError).TextColor(env.P.Danger)
 		}
-		ui.Row(c.Key("ring-actions")).Wrap().Gap(vm.GapSmall).Children(func() {
+		ui.Row(c.Key("ring-actions")).Wrap().Gap(sp.GapSmall).Children(func() {
 			if r.CanReceiveHere {
 				if kit.Button(c, kit.ButtonProps{Key: "here", Label: loc.T(i18n.ReceiveCallsHere), Variant: kit.VariantOutline, Size: kit.SizeSm}).Clicked() {
 					w.selectRealtime(a.Profile, realtime.ThisDevice)

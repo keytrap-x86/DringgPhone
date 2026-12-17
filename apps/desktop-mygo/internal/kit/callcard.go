@@ -162,8 +162,13 @@ func CallCard(c *ui.Context, p CallCardProps) CallCardResult {
 		name = p.Name
 	}
 	pad, gap := tokens.CallCardPad, tokens.CallCardGap
+	actGap, secTop := tokens.CallActionGap, tokens.CallSectionTop
+	if env.Compact {
+		pad, gap = tokens.CompactCallCardPad, tokens.CompactCallCardGap
+		actGap, secTop = tokens.CompactCallActionGap, tokens.CompactCallSectionTop
+	}
 	if p.CompactVertical {
-		pad, gap = tokens.CallCardPadCompact, tokens.CallCardGapCompact
+		pad, gap = min(pad, tokens.CallCardPadCompact), min(gap, tokens.CallCardGapCompact)
 	}
 	tint := callCardTone(&p)
 	card := ui.Column(cc).AlignSelf(ui.Stretch).MaxWidth(tokens.CallCardMaxWidth).MinWidth(0).Shrink(1).
@@ -213,7 +218,7 @@ func CallCard(c *ui.Context, p CallCardProps) CallCardResult {
 		if p.Caption != "" {
 			Text(c, p.Caption, tokens.CallCaption).TextColor(env.P.TextSecondary).SingleLine().TextAlign(ui.Center).AlignSelf(ui.Stretch).MinWidth(0)
 		}
-		ui.Row(c.Key("state")).Wrap().Justify(ui.Center).AlignItems(ui.Center).Gap(tokens.CallActionGap).AlignSelf(ui.Stretch).Margin(tokens.CallSectionTop, 0, 0, 0).Children(func() {
+		ui.Row(c.Key("state")).Wrap().Justify(ui.Center).AlignItems(ui.Center).Gap(actGap).AlignSelf(ui.Stretch).Margin(secTop, 0, 0, 0).Children(func() {
 			statusLine(c, env, p.Status, tokens.CallState, "status")
 			if p.Duration != "" {
 				t := Text(c, p.Duration, tokens.CallTimer).SingleLine().Shrink(0).Role(ui.RoleTimer).TextColor(env.P.Text)
@@ -343,13 +348,18 @@ func actionRows(c *ui.Context, g *callGuard, p *CallCardProps, w float32, res *C
 	} else if !compact && len(acts) > 4 {
 		perRow = 3
 	}
+	env := theme.Of(c)
+	actGap, secTop := tokens.CallActionGap, tokens.CallSectionTop
+	pad := tokens.CallCardPad
+	if env.Compact {
+		actGap, secTop, pad = tokens.CompactCallActionGap, tokens.CompactCallSectionTop, tokens.CompactCallCardPad
+	}
+	if p.CompactVertical {
+		pad = min(pad, tokens.CallCardPadCompact)
+	}
 	useShort := compact
 	if !useShort && w > 0 && perRow > 0 {
-		pad := tokens.CallCardPad
-		if p.CompactVertical {
-			pad = tokens.CallCardPadCompact
-		}
-		perBtn := (w - 2*pad - float32(perRow-1)*tokens.CallActionGap) / float32(perRow)
+		perBtn := (w - 2*pad - float32(perRow-1)*actGap) / float32(perRow)
 		if perBtn < 110 || (p.CompactVertical && perBtn < 170) {
 			useShort = true
 		}
@@ -363,10 +373,10 @@ func actionRows(c *ui.Context, g *callGuard, p *CallCardProps, w float32, res *C
 			reasons++
 		}
 	}
-	ui.Column(c.Key("actions")).AlignSelf(ui.Stretch).Gap(tokens.CallActionGap).Margin(tokens.CallSectionTop, 0, 0, 0).Children(func() {
+	ui.Column(c.Key("actions")).AlignSelf(ui.Stretch).Gap(actGap).Margin(secTop, 0, 0, 0).Children(func() {
 		for from, r := 0, 0; from < len(acts); from, r = from+perRow, r+1 {
 			to := min(from+perRow, len(acts))
-			ui.Row(c.Key(r)).AlignSelf(ui.Stretch).Gap(tokens.CallActionGap).Children(func() {
+			ui.Row(c.Key(r)).AlignSelf(ui.Stretch).Gap(actGap).Children(func() {
 				for i := from; i < to; i++ {
 					a := acts[i]
 					orig := i
@@ -408,7 +418,11 @@ func actionRows(c *ui.Context, g *callGuard, p *CallCardProps, w float32, res *C
 
 // endedCard is the collapsed card: state, name and the Dismiss button on one line.
 func endedCard(c *ui.Context, env theme.Env, g *callGuard, card ui.Element, p *CallCardProps, w float32, res *CallCardResult) CallCardResult {
-	card.Row().AlignItems(ui.Center).Gap(tokens.CallCardGap).MinHeight(tokens.CallEndedCollapsedH).Padding(tokens.CallEndedPadY, tokens.CallCardPad).Children(func() {
+	gap, minH, padY, padX := tokens.CallCardGap, tokens.CallEndedCollapsedH, tokens.CallEndedPadY, tokens.CallCardPad
+	if env.Compact {
+		gap, minH, padY, padX = tokens.CompactCallCardGap, tokens.CompactCallEndedCollapsedH, tokens.CompactCallEndedPadY, tokens.CompactCallCardPad
+	}
+	card.Row().AlignItems(ui.Center).Gap(gap).MinHeight(minH).Padding(padY, padX).Children(func() {
 		Avatar(c, AvatarProps{Key: "avatar", Name: p.Name, Size: tokens.AvatarMedium})
 		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(tokens.CallGapTight).Children(func() {
 			Text(c, p.Name, tokens.CallRowName).SingleLine()

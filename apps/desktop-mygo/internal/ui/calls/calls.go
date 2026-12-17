@@ -293,12 +293,13 @@ func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 		d.compact(c, env, loc, f, rows)
 		return
 	}
+	sp := vm.Space(env)
 	ui.Column(c.Key("calls-list")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Role(ui.RoleGroup).Label(loc.T(i18n.TabCalls)).Focusable().TabStop(false).Bind(&d.focusFallback).Children(func() {
 		d.header(c, env, loc, f, f.Width)
-		ui.Column(c.Key("rowlist")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Padding(0, vm.Pad).Children(func() {
-			d.rowList(c, env, loc, f, rows, f.Width-2*vm.Pad)
+		ui.Column(c.Key("rowlist")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Padding(0, sp.Pad).Children(func() {
+			d.rowList(c, env, loc, f, rows, f.Width-2*sp.Pad)
 		})
-		ui.Column(c.Key("notes")).AlignItems(ui.Stretch).Padding(vm.GapSmall, vm.Pad, vm.Pad, vm.Pad).Gap(vm.GapSmall).Children(func() {
+		ui.Column(c.Key("notes")).AlignItems(ui.Stretch).Padding(sp.GapSmall, sp.Pad, sp.Pad, sp.Pad).Gap(sp.GapSmall).Children(func() {
 			d.notes(c, env, loc, f)
 		})
 	})
@@ -361,12 +362,13 @@ func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 	}
 	pinCall, pinned := d.detailPinned(f)
 	d.detailPin = pinned
-	cardW := min(f.Width, vm.CardMaxWidth+2*vm.Pad)
+	sp := vm.Space(env)
+	cardW := min(f.Width, vm.CardMaxWidth+2*sp.Pad)
 	ui.Column(c.Key("calls-detail-root")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		scroll := kit.ScrollArea(c, kit.ScrollProps{}, func() {
 			ui.Column(c.Key("calls-detail")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(cardW).MaxWidth(f.Width).
-				Padding(vm.Pad).Gap(vm.Gap).Children(func() {
-				inner := cardW - 2*vm.Pad
+				Padding(sp.Pad).Gap(sp.Gap).Children(func() {
+				inner := cardW - 2*sp.Pad
 				if !d.cardBlock(c, env, loc, f, inner) {
 					kit.EmptyState(c, kit.EmptyStateProps{Key: "select", Icon: kit.IconPhone, Title: uistr.T(loc, uistr.CallsSelect)})
 				}
@@ -377,7 +379,7 @@ func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 		}).Grow(1).MinHeight(0)
 		d.detailViewport = scroll.Bounds()
 		if pinned {
-			d.detailFooter(c, loc, f, pinCall, cardW)
+			d.detailFooter(c, env, loc, f, pinCall, cardW)
 		}
 	})
 }
@@ -392,16 +394,17 @@ func (d *Dest) empty(c *ui.Context, loc i18n.Localizer) {
 }
 
 func (d *Dest) compact(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, rows []present.CallRowPresentation) {
-	inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad) - 2*vm.Pad
+	sp := vm.Space(env)
+	inner := min(f.Width, vm.CardMaxWidth+2*sp.Pad) - 2*sp.Pad
 	pin, pinned := d.pinned(f)
 	ui.Column(c.Key("calls-compact")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Role(ui.RoleGroup).Label(loc.T(i18n.TabCalls)).Focusable().TabStop(false).Bind(&d.focusFallback).Children(func() {
 		scroll := kit.ScrollArea(c, kit.ScrollProps{}, func() {
-			ui.Column(c.Key("calls")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(inner + 2*vm.Pad).MaxWidth(f.Width).Gap(vm.Gap).Children(func() {
+			ui.Column(c.Key("calls")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(inner + 2*sp.Pad).MaxWidth(f.Width).Gap(sp.Gap).Children(func() {
 				// a short window has no room for the title line: the navigation already says "Calls (n)"
 				if !d.short(f) {
-					d.header(c, env, loc, f, inner+2*vm.Pad)
+					d.header(c, env, loc, f, inner+2*sp.Pad)
 				}
-				ui.Column(c.Key("body")).AlignItems(ui.Stretch).Padding(vm.Pad*d.headPad(f), vm.Pad, vm.Pad, vm.Pad).Gap(vm.Gap).Children(func() {
+				ui.Column(c.Key("body")).AlignItems(ui.Stretch).Padding(sp.Pad*d.headPad(f), sp.Pad, sp.Pad, sp.Pad).Gap(sp.Gap).Children(func() {
 					showing := d.cardBlock(c, env, loc, f, inner)
 					if d.transfer == nil && d.move == nil {
 						d.audioSection(c, env, loc, f)
@@ -422,7 +425,7 @@ func (d *Dest) compact(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 						others = append(others, r)
 					}
 					if len(others) > 0 {
-						ui.Column(c.Key("others")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+						ui.Column(c.Key("others")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 							d.rows(c, env, loc, f, others, inner)
 						})
 					}
@@ -485,7 +488,8 @@ func (d *Dest) title(loc i18n.Localizer, f shell.Frame) string {
 }
 
 func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, width float32) {
-	ui.Row(c.Key("header")).AlignItems(ui.Center).Gap(vm.GapSmall).Padding(vm.Pad, vm.Pad, vm.GapSmall, vm.Pad).Children(func() {
+	sp := vm.Space(env)
+	ui.Row(c.Key("header")).AlignItems(ui.Center).Gap(sp.GapSmall).Padding(sp.Pad, sp.Pad, sp.GapSmall, sp.Pad).Children(func() {
 		kit.Text(c, d.title(loc, f), tokens.PageTitle).Grow(1).MinWidth(0).SingleLine()
 		if kit.Button(c, kit.ButtonProps{Key: "new-call", Label: uistr.T(loc, uistr.CallsNew), AccessLabel: loc.T(i18n.DialNewCall), Icon: kit.IconPlus,
 			Variant: kit.VariantOutline, Size: kit.SizeSm}).Clicked() {
@@ -521,7 +525,8 @@ func (d *Dest) notes(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.F
 		kit.ErrorNotice(c, kit.NoticeProps{Key: "audio-notice", Severity: sev, Title: n.Text, Message: n.Detail.UnwrapOr("")})
 	}
 	if h, ok := present.NothingOnSpeakerHint(loc, s).Get(); ok {
-		ui.Row(c.Key("speaker")).AlignItems(ui.Center).Gap(vm.GapSmall).Role(ui.RoleStatus).Label(h).Children(func() {
+		sp := vm.Space(env)
+		ui.Row(c.Key("speaker")).AlignItems(ui.Center).Gap(sp.GapSmall).Role(ui.RoleStatus).Label(h).Children(func() {
 			ui.Icon(c, kit.IconVolumeX).TextColor(env.P.TextMuted)
 			kit.Text(c, h, tokens.FieldHelp).TextColor(env.P.TextSecondary).Grow(1).MinWidth(0)
 		})

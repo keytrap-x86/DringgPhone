@@ -25,12 +25,13 @@ func (w *Window) handoffNotice(c *ui.Context, env theme.Env, loc i18n.Localizer)
 		return
 	}
 	n := vm.SourceNotice(loc, src, w.snap.HandoffInputs)
-	ui.Column(c.Key("handoff-notice")).AlignSelf(ui.Stretch).Padding(vm.GapSmall, vm.Pad).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("handoff-notice")).AlignSelf(ui.Stretch).Padding(sp.GapSmall, sp.Pad).Children(func() {
 		kit.Alert(c, kit.AlertProps{Key: "handoff", Variant: n.Variant, Icon: n.Icon, Title: n.Title, Body: func() {
 			if !n.Busy && !n.CanCancel {
 				return
 			}
-			ui.Row(c.Key("handoff-actions")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
+			ui.Row(c.Key("handoff-actions")).AlignItems(ui.Center).Gap(sp.GapSmall).Children(func() {
 				if n.Busy {
 					kit.Spinner(c, tokens.StateIconSize)
 				}
@@ -65,7 +66,8 @@ func (w *Window) takeOver(c *ui.Context, env theme.Env, loc i18n.Localizer, widt
 				w.core.DeclineHandoff(id, w.handoffDone(id))
 			}
 		case v.Busy, v.Outcome != "":
-			ui.Row(c.Key("handoff-state-"+id)).AlignSelf(ui.Stretch).AlignItems(ui.Center).Gap(vm.GapSmall).Padding(vm.GapSmall, vm.Pad).
+			sp := vm.Space(env)
+			ui.Row(c.Key("handoff-state-"+id)).AlignSelf(ui.Stretch).AlignItems(ui.Center).Gap(sp.GapSmall).Padding(sp.GapSmall, sp.Pad).
 				Background(env.P.CallRingingSoft).Role(ui.RoleStatus).Label(v.Text + " " + v.Outcome).Children(func() {
 				if v.Busy {
 					kit.Spinner(c, tokens.StateIconSize)

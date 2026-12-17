@@ -37,14 +37,19 @@ type Env struct {
 	// high-contrast palette (tokens.ContrastPalette) and decorative textures
 	// stay hidden, as the forced-colors rules of the original do.
 	HighContrast bool
+	// Compact mirrors the user's compact mode preference: tighter padding, gaps,
+	// and row/card spacing while keeping controls readable and comfortable.
+	Compact bool
 }
 
 // Of returns the Env of the frame being built.
 func Of(c *ui.Context) Env {
-	dark := c.Theme().Dark
+	th := c.Theme()
+	dark := th.Dark
 	prefs := c.Preferences()
 	p := tokens.PaletteFor(dark, prefs.HighContrast)
-	return Env{Dark: dark, P: p, ReduceMotion: prefs.ReduceMotion, HighContrast: prefs.HighContrast}
+	compact := th.Spacing > 0 && th.Spacing < tokens.ThemeSpacingDefault
+	return Env{Dark: dark, P: p, ReduceMotion: prefs.ReduceMotion, HighContrast: prefs.HighContrast, Compact: compact}
 }
 
 // ForPalette builds an Env without a context, for tests and previews.
@@ -103,6 +108,11 @@ func (e Env) DialogScale() float32 {
 //   - Scroll bars: ui-spec 8.19 / app.css:14-23: 8 DIP bars, a 4 DIP pill
 //     thumb, flush, colors from --ui-scrollbar-*.
 func Build(dark bool, prefs ui.Preferences) *ui.Theme {
+	return BuildWith(dark, prefs, false)
+}
+
+// BuildWith maps a palette and spacing density onto MyGo's theme.
+func BuildWith(dark bool, prefs ui.Preferences, compact bool) *ui.Theme {
 	p := tokens.PaletteFor(dark, prefs.HighContrast)
 	t := *ui.LightTheme()
 	if dark {
@@ -136,7 +146,10 @@ func Build(dark bool, prefs ui.Preferences) *ui.Theme {
 		Hover: p.ScrollbarThumbHover, Active: p.ScrollbarThumbActive,
 	}
 	t.Radius = tokens.Radius
-	t.Spacing = 4
+	t.Spacing = tokens.ThemeSpacingDefault
+	if compact {
+		t.Spacing = tokens.ThemeSpacingCompact
+	}
 	t.FontSize = 14
 	if prefs.TextScale > 0 {
 		t.FontSize = 14 * prefs.TextScale

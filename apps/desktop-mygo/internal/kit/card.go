@@ -25,6 +25,20 @@ type CardBox struct {
 
 // CardBoxOf returns the box of a variant.
 func CardBoxOf(v CardVariant) CardBox {
+	return cardBoxFor(v, false)
+}
+
+func cardBoxFor(v CardVariant, compact bool) CardBox {
+	if compact {
+		b := CardBox{PaddingY: tokens.CompactCardPaddingY, Gap: tokens.CompactCardGap, Side: tokens.CompactCardSide, Shadow: true}
+		switch v {
+		case CardSettings:
+			b.PaddingY, b.Gap, b.Side, b.Shadow = tokens.CompactCardSettingsPaddingY, tokens.CompactCardSettingsGap, tokens.CompactCardSettingsSide, false
+		case CardFlush:
+			b.PaddingY, b.Gap, b.Shadow, b.Clip = 0, 0, false, true
+		}
+		return b
+	}
 	b := CardBox{PaddingY: tokens.CardPaddingY, Gap: tokens.CardGap, Side: tokens.CardSide, Shadow: true}
 	switch v {
 	case CardSettings:
@@ -52,7 +66,7 @@ func Card(c *ui.Context, p CardProps, body func()) ui.Element {
 	if p.Key != nil {
 		cc = c.Key(p.Key)
 	}
-	b := CardBoxOf(p.Variant)
+	b := cardBoxFor(p.Variant, env.Compact)
 	e := ui.Column(cc).Background(env.P.SurfaceRaised).TextColor(env.P.Text).
 		Radius(tokens.Radius).Border(tokens.BorderWidth, env.P.Border).
 		Padding(b.PaddingY, 0).Gap(b.Gap)
@@ -85,14 +99,22 @@ type CardHeaderProps struct {
 // Action is set, the action on the right.
 func CardHeader(c *ui.Context, p CardHeaderProps, body func()) ui.Element {
 	env := theme.Of(c)
-	b := CardBoxOf(p.Variant)
-	e := ui.Row(c).AlignItems(ui.Start).Gap(tokens.CardHeaderGap).PaddingX(b.Side)
+	b := cardBoxFor(p.Variant, env.Compact)
+	hGap := tokens.CardHeaderGap
+	if env.Compact {
+		hGap = tokens.CompactCardHeaderGap
+	}
+	e := ui.Row(c).AlignItems(ui.Start).Gap(hGap).PaddingX(b.Side)
 	if p.Bordered {
-		e = e.Padding(0, b.Side, tokens.CardPaddingY, b.Side)
+		padB := tokens.CardPaddingY
+		if env.Compact {
+			padB = tokens.CompactCardPaddingY
+		}
+		e = e.Padding(0, b.Side, padB, b.Side)
 		e = Rule(e, env, RuleBottom, false)
 	}
 	return e.Children(func() {
-		ui.Column(c).Gap(tokens.CardHeaderGap).Grow(1).MinWidth(0).Children(body)
+		ui.Column(c).Gap(hGap).Grow(1).MinWidth(0).Children(body)
 		if p.Action != nil {
 			CardAction(c, p.Action)
 		}
@@ -117,12 +139,12 @@ func CardDescription(c *ui.Context, text string) ui.Element {
 // CardContent holds the card's main content, with the 24 DIP side padding of
 // the variant.
 func CardContent(c *ui.Context, v CardVariant, body func()) ui.Element {
-	return ui.Column(c).PaddingX(CardBoxOf(v).Side).Children(body)
+	return ui.Column(c).PaddingX(cardBoxFor(v, theme.Of(c).Compact).Side).Children(body)
 }
 
 // CardFooter is a row, centered across, with the side padding of the variant.
 func CardFooter(c *ui.Context, v CardVariant, body func()) ui.Element {
-	return ui.Row(c).AlignItems(ui.Center).PaddingX(CardBoxOf(v).Side).Children(body)
+	return ui.Row(c).AlignItems(ui.Center).PaddingX(cardBoxFor(v, theme.Of(c).Compact).Side).Children(body)
 }
 
 // CardAction is the right column of a header (grid column 2, spanning the
@@ -130,5 +152,9 @@ func CardFooter(c *ui.Context, v CardVariant, body func()) ui.Element {
 // places it from CardHeaderProps.Action; call it directly only inside a custom
 // header row.
 func CardAction(c *ui.Context, body func()) ui.Element {
-	return ui.Row(c).Shrink(0).AlignSelf(ui.Start).AlignItems(ui.Center).Gap(tokens.CardHeaderGap).Children(body)
+	gap := tokens.CardHeaderGap
+	if theme.Of(c).Compact {
+		gap = tokens.CompactCardHeaderGap
+	}
+	return ui.Row(c).Shrink(0).AlignSelf(ui.Start).AlignItems(ui.Center).Gap(gap).Children(body)
 }

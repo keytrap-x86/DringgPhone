@@ -135,7 +135,11 @@ func (d *Dest) recordingSection(c *ui.Context, env theme.Env, loc i18n.Localizer
 			d.core.SetAutoRecord(on, func() { a.autoRecord.done() })
 		}
 		help(c, env, tr(loc, kAutoRecordNote))
-		ui.Column(c.Key("recordings-folder")).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
+		fieldGap := tokens.DialFieldGap
+		if env.Compact {
+			fieldGap = tokens.CompactFormFieldGap
+		}
+		ui.Column(c.Key("recordings-folder")).AlignItems(ui.Stretch).Gap(fieldGap).Children(func() {
 			label := tr(loc, kRecordingsFolder)
 			kit.Text(c, label, tokens.FieldLabel)
 			inp := kit.Input(c, kit.InputProps{
@@ -155,7 +159,7 @@ func (d *Dest) recordingSection(c *ui.Context, env theme.Env, loc i18n.Localizer
 			if inp.Submitted() && dirty && !a.recFolderBusy {
 				save()
 			}
-			ui.Row(c.Key("rec-folder-actions")).Wrap().Gap(tokens.DialFieldGap).Children(func() {
+			ui.Row(c.Key("rec-folder-actions")).Wrap().Gap(fieldGap).Children(func() {
 				if kit.Button(c, kit.ButtonProps{
 					Key:      "rec-folder-save",
 					Label:    tr(loc, kRecordingsFolderSave),

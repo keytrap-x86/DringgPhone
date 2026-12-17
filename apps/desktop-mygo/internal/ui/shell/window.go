@@ -422,7 +422,11 @@ func (w *Window) paneHeight(l kit.SplitLayout) float32 {
 		h = w.winH - tokens.TitlebarHeight
 	}
 	if l.Mode == kit.ModeCompact {
-		h -= tokens.NavBottomHeight
+		if w.snap.CompactMode {
+			h -= tokens.CompactNavBottomHeight
+		} else {
+			h -= tokens.NavBottomHeight
+		}
 	}
 	return max(h, 0)
 }

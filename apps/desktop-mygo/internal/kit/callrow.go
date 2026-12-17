@@ -287,6 +287,12 @@ func CallRow(c *ui.Context, p CallRowProps) CallRowResult {
 	if name == "" {
 		name = p.Name
 	}
+	rowH, rowHCompact := tokens.CallRowHeightWide, tokens.CallRowHeightCompact
+	padY, padX, rowGap := tokens.CallRowPadY, tokens.CallRowPadX, tokens.CallRowGap
+	if env.Compact {
+		rowH, rowHCompact = tokens.CompactCallRowHeightWide, tokens.CompactCallRowHeightCompact
+		padY, padX, rowGap = tokens.CompactCallRowPadY, tokens.CompactCallRowPadX, tokens.CompactCallRowGap
+	}
 	res.Rect = box.Bounds()
 	var main ui.Element
 	box.Children(func() {
@@ -299,7 +305,7 @@ func CallRow(c *ui.Context, p CallRowProps) CallRowResult {
 		if stacked {
 			top = ui.Column(c.Key("top")).AlignItems(ui.Stretch)
 		} else {
-			top = ui.Row(c.Key("top")).AlignItems(ui.Center).Gap(tokens.CallRowGap)
+			top = ui.Row(c.Key("top")).AlignItems(ui.Center).Gap(rowGap)
 		}
 		top.AlignSelf(ui.Stretch).Children(func() {
 			if p.List != nil {
@@ -325,13 +331,17 @@ func CallRow(c *ui.Context, p CallRowProps) CallRowResult {
 			}
 			switch {
 			case stacked:
-				main = main.Column().AlignItems(ui.Stretch).Justify(ui.Center).Padding(tokens.CallRowPadY, tokens.CallRowPadX, 0, tokens.CallRowPadX).Gap(tokens.CallGapTight)
+				main = main.Column().AlignItems(ui.Stretch).Justify(ui.Center).Padding(padY, padX, 0, padX).Gap(tokens.CallGapTight)
 			case compact:
-				main = main.Column().AlignItems(ui.Stretch).Justify(ui.Center).MinHeight(tokens.CallRowHeightCompact).
-					Padding(tokens.CallRowPadY, tokens.CallRowPadX).Gap(tokens.CallGapTight)
+				justify := ui.Center
+				if env.Compact {
+					justify = ui.Start
+				}
+				main = main.Column().AlignItems(ui.Stretch).Justify(justify).MinHeight(rowHCompact).
+					Padding(padY, padX).Gap(tokens.CallGapTight)
 			default:
-				main = main.AlignItems(ui.Center).Gap(tokens.CallRowGap).MinHeight(tokens.CallRowHeightWide).
-					Padding(tokens.CallRowPadY, 0, tokens.CallRowPadY, tokens.CallRowPadX)
+				main = main.AlignItems(ui.Center).Gap(rowGap).MinHeight(rowH).
+					Padding(padY, 0, padY, padX)
 			}
 			if st.Focus {
 				main = supportOutline(main, env, tokens.OutlineOffsetInset)
@@ -351,23 +361,23 @@ func CallRow(c *ui.Context, p CallRowProps) CallRowResult {
 			})
 			switch {
 			case stacked:
-				ui.Row(c.Key("actions")).Justify(ui.End).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Padding(0, tokens.CallRowPadX, tokens.CallRowPadY, tokens.CallRowPadX).Children(func() {
+				ui.Row(c.Key("actions")).Justify(ui.End).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Padding(0, padX, padY, padX).Children(func() {
 					rowActions(c, env, &p, &pl, g, &res, true)
 				})
 			case compact:
 				// Absolute: after the select button in Tab order, above it for the pointer.
-				ui.Row(c.Key("actions")).Absolute().Right(tokens.CallRowPadX).Bottom(tokens.CallRowPadY).AlignItems(ui.Center).Gap(tokens.CallGapSmall).ZIndex(1).Children(func() {
+				ui.Row(c.Key("actions")).Absolute().Right(padX).Bottom(padY).AlignItems(ui.Center).Gap(tokens.CallGapSmall).ZIndex(1).Children(func() {
 					rowActions(c, env, &p, &pl, g, &res, true)
 				})
 			default:
-				ui.Row(c.Key("actions")).Shrink(0).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Padding(0, tokens.CallRowPadX, 0, 0).Children(func() {
+				ui.Row(c.Key("actions")).Shrink(0).AlignItems(ui.Center).Gap(tokens.CallGapSmall).Padding(0, padX, 0, 0).Children(func() {
 					rowActions(c, env, &p, &pl, g, &res, false)
 				})
 			}
 		})
 		if n := p.Notice; n != nil {
 			// Under the row, outside the select button (it holds a button of its own).
-			ui.Column(c.Key("notice-wrap")).Padding(0, tokens.CallRowPadX, tokens.CallRowPadY, tokens.CallRowPadX).Children(func() {
+			ui.Column(c.Key("notice-wrap")).Padding(0, padX, padY, padX).Children(func() {
 				if noticeLine(c, env, n) {
 					res.DismissNotice = true
 				}

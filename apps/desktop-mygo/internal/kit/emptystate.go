@@ -32,7 +32,11 @@ func EmptyState(c *ui.Context, p EmptyStateProps) ui.Element {
 	if p.Key != nil {
 		cc = c.Key(p.Key)
 	}
-	e := ui.Column(cc).AlignItems(ui.Center).Justify(ui.Center).Gap(tokens.EmptyGap).Padding(tokens.EmptyPad).
+	gap, pad, actTop := tokens.EmptyGap, tokens.EmptyPad, tokens.EmptyActionTop
+	if env.Compact {
+		gap, pad, actTop = tokens.CompactEmptyGap, tokens.CompactEmptyPad, tokens.CompactEmptyActionTop
+	}
+	e := ui.Column(cc).AlignItems(ui.Center).Justify(ui.Center).Gap(gap).Padding(pad).
 		MaxWidth(tokens.EmptyMaxWidth).AlignSelf(ui.Center).Role(ui.RoleGroup).Label(p.Title).TextColor(env.P.Text)
 	if p.Fill {
 		e = e.Grow(1)
@@ -49,7 +53,7 @@ func EmptyState(c *ui.Context, p EmptyStateProps) ui.Element {
 			Text(c, p.Body, tokens.EmptyBody).TextAlign(ui.Center).TextColor(env.P.TextSecondary)
 		}
 		if p.Action != nil {
-			ui.Row(c.Key("action")).Margin(tokens.EmptyActionTop, 0, 0, 0).Justify(ui.Center).Children(p.Action)
+			ui.Row(c.Key("action")).Margin(actTop, 0, 0, 0).Justify(ui.Center).Children(p.Action)
 		}
 	})
 }

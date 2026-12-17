@@ -69,8 +69,12 @@ func Alert(c *ui.Context, p AlertProps) ui.Element {
 		cc = c.Key(p.Key)
 	}
 	look := AlertLook(env, p.Variant)
-	e := ui.Row(cc).AlignItems(ui.Start).Gap(tokens.AlertIconGap).
-		Padding(tokens.AlertPaddingY, tokens.AlertPaddingX).Radius(tokens.Radius).
+	padY, padX, iconGap := tokens.AlertPaddingY, tokens.AlertPaddingX, tokens.AlertIconGap
+	if env.Compact {
+		padY, padX, iconGap = tokens.CompactAlertPaddingY, tokens.CompactAlertPaddingX, tokens.CompactAlertIconGap
+	}
+	e := ui.Row(cc).AlignItems(ui.Start).Gap(iconGap).
+		Padding(padY, padX).Radius(tokens.Radius).
 		Background(look.Background).Border(tokens.BorderWidth, look.Border).TextColor(look.Foreground).
 		Role(ui.RoleAlert)
 	if p.MarginBottom > 0 {

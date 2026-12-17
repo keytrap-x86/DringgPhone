@@ -144,8 +144,13 @@ func (m *Manager) ResolveDark(systemDark bool) bool {
 // reads the appearance MyGo reports at the start of the frame, resolves the
 // preference, installs the matching ui.Theme and returns the frame's Env.
 func (m *Manager) Apply(c *ui.Context) Env {
+	return m.ApplyWith(c, false)
+}
+
+// ApplyWith is Apply with the compact-mode preference of the current snapshot.
+func (m *Manager) ApplyWith(c *ui.Context, compact bool) Env {
 	dark := m.ResolveDark(c.Theme().Dark)
 	prefs := c.Preferences()
-	c.SetTheme(Build(dark, prefs))
+	c.SetTheme(BuildWith(dark, prefs, compact))
 	return Of(c)
 }

@@ -13,6 +13,7 @@ import (
 	"dringgphone/desktop/internal/core/present"
 	"dringgphone/desktop/internal/core/state"
 	"dringgphone/desktop/internal/kit"
+	"dringgphone/desktop/internal/theme"
 	"dringgphone/desktop/internal/tokens"
 	uistr "dringgphone/desktop/internal/ui"
 )
@@ -29,6 +30,22 @@ var (
 	// CardMaxWidth caps the width of the call card and the dial pane so that a wide window does not stretch them.
 	CardMaxWidth = tokens.CallCardMaxWidth
 )
+
+// LayoutSpace holds the pane padding and group gaps for the active layout density.
+type LayoutSpace struct {
+	Pad      float32
+	Gap      float32
+	GapSmall float32
+}
+
+// Space returns the pane padding and group gaps for env: default values normally,
+// tightened spacing tokens when compact mode is active.
+func Space(env theme.Env) LayoutSpace {
+	if env.Compact {
+		return LayoutSpace{Pad: tokens.CompactPad, Gap: tokens.CompactGap, GapSmall: tokens.CompactGapSmall}
+	}
+	return LayoutSpace{Pad: Pad, Gap: Gap, GapSmall: GapSmall}
+}
 
 // IconFor maps a semantic icon of the presentations to a kit (Lucide) icon.
 func IconFor(i present.Icon) *ui.SVG {

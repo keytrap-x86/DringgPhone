@@ -92,8 +92,14 @@ func AnnouncementBand(c *ui.Context, p BandProps) ui.Element {
 	if label == "" {
 		label = p.Message
 	}
-	e := ui.Row(cc).Wrap().AlignItems(ui.Center).GapX(lay.gapX).GapY(tokens.BandGapY).Shrink(0).
-		Padding(tokens.BandPaddingY, lay.padX).Background(look.Surface).TextColor(look.Text).
+	padY, gapY := tokens.BandPaddingY, tokens.BandGapY
+	if env.Compact {
+		padY, gapY = tokens.CompactBandPaddingY, tokens.CompactBandGapY
+		lay.padX = min(lay.padX, tokens.CompactBandPaddingX)
+		lay.gapX = min(lay.gapX, tokens.CompactBandGapX)
+	}
+	e := ui.Row(cc).Wrap().AlignItems(ui.Center).GapX(lay.gapX).GapY(gapY).Shrink(0).
+		Padding(padY, lay.padX).Background(look.Surface).TextColor(look.Text).
 		BorderWidth(0, 0, tokens.BorderWidth, 0).BorderColor(look.Border).
 		Role(ui.RoleRegion).Label(label)
 	return e.Children(func() {

@@ -29,6 +29,7 @@ type signals struct {
 	voiceViz       present.VoiceVisualizer
 	ringtone       app.RingtoneStatus
 	autoRecord     bool
+	compactMode    bool
 	recFolder      string
 	defaultRecDir  string
 
@@ -56,6 +57,7 @@ func (g *signals) fill(s *app.Snapshot, st *state.AppState) {
 	s.KeyTones = g.keyTones
 	s.Ringtone = g.ringtone
 	s.AutoRecord = g.autoRecord
+	s.CompactMode = g.compactMode
 	s.RecordingFolder = g.recFolder
 	s.DefaultRecordingFolder = g.defaultRecDir
 	if s.DefaultRecordingFolder == "" {
@@ -148,6 +150,14 @@ func (f *Fake) SetRingtone(r app.RingtoneStatus) {
 func (f *Fake) SetAutoRecord(on bool) {
 	f.signals.mu.Lock()
 	f.signals.autoRecord = on
+	f.signals.mu.Unlock()
+	f.Publish()
+}
+
+// SetCompactMode sets Snapshot.CompactMode.
+func (f *Fake) SetCompactMode(on bool) {
+	f.signals.mu.Lock()
+	f.signals.compactMode = on
 	f.signals.mu.Unlock()
 	f.Publish()
 }

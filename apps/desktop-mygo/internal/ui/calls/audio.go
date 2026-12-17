@@ -76,7 +76,8 @@ func (d *Dest) audioSection(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 		return
 	}
 	a := &d.aud
-	ui.Column(c.Key("call-audio")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("call-audio")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 		on := a.open
 		if kit.Button(c, kit.ButtonProps{Key: "toggle", Label: loc.T(i18n.CallAudioDevices), Icon: kit.IconVolume2, Variant: kit.VariantOutline, Size: kit.SizeSm,
 			Pressed: &on}).AlignSelf(ui.Start).Clicked() {

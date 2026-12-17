@@ -59,6 +59,9 @@ func FormField(c *ui.Context, p FormFieldProps) ui.Element {
 	gap := p.Gap
 	if gap <= 0 {
 		gap = tokens.DialFieldGap
+		if env.Compact {
+			gap = tokens.CompactFormFieldGap
+		}
 	}
 	visible := p.LabelText
 	if visible == "" {

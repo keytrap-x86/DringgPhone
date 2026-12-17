@@ -79,8 +79,9 @@ func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 // header is the title with the Add button, the import and export buttons and the search field.
 func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, padX float32) {
 	idle := d.loaded && !d.busy && !d.picking
-	ui.Column(c.Key("header")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(vm.Pad, padX, vm.GapSmall, padX).Children(func() {
-		ui.Row(c.Key("title")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("header")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Padding(sp.Pad, padX, sp.GapSmall, padX).Children(func() {
+		ui.Row(c.Key("title")).AlignItems(ui.Center).Gap(sp.GapSmall).Children(func() {
 			kit.Text(c, loc.T(i18n.TabContacts), tokens.PageTitle).Grow(1).MinWidth(0).SingleLine()
 			if kit.Button(c, kit.ButtonProps{Key: "add", Label: loc.T(i18n.ContactAdd), AccessLabel: loc.T(i18n.ContactAdd), Icon: kit.IconPlus, Size: kit.SizeSm,
 				Disabled: !idle || d.placing}).Clicked() {
@@ -112,7 +113,7 @@ func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 			}
 		}
 		if !narrow {
-			ui.Row(c.Key("files")).Wrap().AlignItems(ui.Center).Gap(vm.GapSmall).Children(files)
+			ui.Row(c.Key("files")).Wrap().AlignItems(ui.Center).Gap(sp.GapSmall).Children(files)
 		}
 		auto := d.focusSearch
 		d.focusSearch = false
@@ -125,7 +126,7 @@ func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 			resultsLabel = loc.Tn(i18n.ContactsCount, uint64(len(d.rows)))
 		}
 		var sr kit.SearchFieldResult
-		ui.Row(c.Key("search-row")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
+		ui.Row(c.Key("search-row")).AlignItems(ui.Center).Gap(sp.GapSmall).Children(func() {
 			sr = kit.SearchField(c, kit.SearchFieldProps{Key: d.searchGen, Value: &d.query, Placeholder: loc.T(i18n.ContactsSearch), AccessLabel: loc.T(i18n.ContactsSearch),
 				ClearLabel: uistr.T(loc, uistr.TransferClearSearch), Shortcut: shortcut, ResultsLabel: resultsLabel, AutoFocus: auto, Disabled: !d.loaded})
 			if narrow {
@@ -147,7 +148,8 @@ func (d *Dest) listFeedback(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 	if d.err == nil && d.notice == "" && !(here && d.hasCallLine()) {
 		return
 	}
-	ui.Column(c.Key("feedback")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(0, padX, vm.GapSmall, padX).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("feedback")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Padding(0, padX, sp.GapSmall, padX).Children(func() {
 		if d.err != nil {
 			kit.ErrorNotice(c, kit.NoticeProps{Key: "contacts-error", Severity: kit.NoticeError, Title: errText(loc, d.err),
 				OnDismiss: func() { d.err = nil }, DismissLabel: loc.T(i18n.Dismiss)})
@@ -178,12 +180,13 @@ func (d *Dest) callLines(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 
 // body is the list, or why there is none.
 func (d *Dest) body(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, head func(padX float32)) {
+	sp := vm.Space(env)
 	if !(d.loaded && d.total > 0) {
-		head(vm.Pad)
+		head(sp.Pad)
 	}
 	switch {
 	case !d.loaded && d.busy:
-		ui.Column(c.Key("loading")).Padding(vm.Pad).Children(func() {
+		ui.Column(c.Key("loading")).Padding(sp.Pad).Children(func() {
 			kit.Text(c, loc.T(i18n.ContactsLoading), tokens.FieldHelp).TextColor(env.P.TextSecondary).Role(ui.RoleStatus)
 		})
 	case !d.loaded:
@@ -197,7 +200,7 @@ func (d *Dest) body(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 		idle := d.loaded && !d.busy && !d.picking
 		kit.EmptyState(c, kit.EmptyStateProps{Key: "empty", Icon: kit.IconUsers, Title: loc.T(i18n.ContactsEmpty), Body: loc.T(i18n.ContactsCsvHint), Fill: true,
 			Action: func() {
-				ui.Row(c.Key("empty-actions")).Wrap().Justify(ui.Center).Gap(vm.GapSmall).Children(func() {
+				ui.Row(c.Key("empty-actions")).Wrap().Justify(ui.Center).Gap(sp.GapSmall).Children(func() {
 					if kit.Button(c, kit.ButtonProps{Key: "empty-add", Label: loc.T(i18n.ContactAdd), AccessLabel: loc.T(i18n.ContactAdd), Icon: kit.IconPlus,
 						Disabled: !idle || d.placing}).Clicked() {
 						d.AddContact()
@@ -214,8 +217,9 @@ func (d *Dest) body(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 }
 
 func (d *Dest) rowList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, head func(padX float32)) {
+	sp := vm.Space(env)
 	count := func() {
-		ui.Column(c.Key("count")).AlignItems(ui.Stretch).Gap(tokens.CallGapTight).Padding(0, 0, vm.GapSmall, 0).Children(func() {
+		ui.Column(c.Key("count")).AlignItems(ui.Stretch).Gap(tokens.CallGapTight).Padding(0, 0, sp.GapSmall, 0).Children(func() {
 			kit.Text(c, loc.Tn(i18n.ContactsCount, uint64(len(d.rows))), tokens.FieldHelp).TextColor(env.P.TextSecondary).SingleLine().Role(ui.RoleStatus)
 			if len(d.rows) > intents.MaxContactPresence && d.watching {
 				kit.Text(c, loc.T(i18n.ContactsPresenceLimit), tokens.FieldHelp).TextColor(env.P.TextSecondary)
@@ -248,7 +252,7 @@ func (d *Dest) rowList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 		a  vm.PickupAction
 	}
 	hoverCurrent := false
-	ui.Column(c.Key("rows")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Padding(0, vm.Pad).
+	ui.Column(c.Key("rows")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Padding(0, sp.Pad).
 		ObserveInput(func(ev ui.InputEvent) {
 			if ev.Kind == ui.InputPointerUp && ev.Button == 0 && !ev.Canceled {
 				d.pointer = true
@@ -307,15 +311,16 @@ func (d *Dest) rowList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 		}
 		d.pointer = false
 	})
-	d.showMore(c, loc, len(rows))
+	d.showMore(c, env, loc, len(rows))
 }
 
 // showMore is the button that adds a page of contacts to the list while the search has more matches than the list shows.
-func (d *Dest) showMore(c *ui.Context, loc i18n.Localizer, shown int) {
+func (d *Dest) showMore(c *ui.Context, env theme.Env, loc i18n.Localizer, shown int) {
 	if shown >= len(d.rows) {
 		return
 	}
-	ui.Column(c.Key("more")).AlignItems(ui.Center).Padding(vm.GapSmall, vm.Pad, vm.Pad, vm.Pad).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("more")).AlignItems(ui.Center).Padding(sp.GapSmall, sp.Pad, sp.Pad, sp.Pad).Children(func() {
 		if kit.Button(c, kit.ButtonProps{Key: "show-more", Label: loc.T(i18n.ContactsShowMore), Variant: kit.VariantGhost, Size: kit.SizeSm}).Clicked() {
 			d.visible = min(d.visible+pageSize, len(d.rows))
 		}
@@ -345,10 +350,15 @@ func (d *Dest) contactRow(r kit.RowListRow, env theme.Env, loc i18n.Localizer, f
 	name := present.Sanitize(ct.Name, present.RemoteNameLimit)
 	addr := present.Sanitize(ct.Address, 160)
 	act := d.pickupOf(f, ct)
+	sp := vm.Space(env)
+	rowPadX, rowGap := tokens.RowPadX, tokens.RowGap
+	if env.Compact {
+		rowPadX, rowGap = tokens.CompactRowPadX, tokens.CompactRowGap
+	}
 	// the list draws its scroll bar over the right edge of the rows: the row keeps out of that gutter, so its call button is not under it
 	ui.Column(r.C.Key("group")).AlignItems(ui.Stretch).Padding(0, tokens.ScrollbarGutter, 0, 0).Children(func() {
 		if heading != "" {
-			kit.Text(r.C, heading, tokens.FieldLabel).TextColor(env.P.TextSecondary).SingleLine().Padding(vm.GapSmall, tokens.RowPadX, 0, tokens.RowPadX)
+			kit.Text(r.C, heading, tokens.FieldLabel).TextColor(env.P.TextSecondary).SingleLine().Padding(sp.GapSmall, rowPadX, 0, rowPadX)
 		}
 		cr := kit.ContactRow(r.C, kit.ContactRowProps{
 			Name: name, Address: addr, Status: st, StatusLabel: label, AccessLabel: rowName(loc, ct, label),
@@ -357,7 +367,7 @@ func (d *Dest) contactRow(r kit.RowListRow, env theme.Env, loc i18n.Localizer, f
 		call = cr.Call
 		if act.Shown {
 			// under the name, in line with it (the avatar and the gaps of the row are to its left)
-			ui.Row(r.C.Key("pickup-row")).AlignItems(ui.Center).Padding(0, tokens.RowPadX, vm.GapSmall, tokens.RowPadX+tokens.AvatarMedium+tokens.RowGap).Children(func() {
+			ui.Row(r.C.Key("pickup-row")).AlignItems(ui.Center).Padding(0, rowPadX, sp.GapSmall, rowPadX+tokens.AvatarMedium+rowGap).Children(func() {
 				b := kit.Button(r.C, kit.ButtonProps{Key: "pickup", Label: loc.P(i18n.PickupAction), AccessLabel: loc.P(i18n.PickupActionNamed, i18n.A("name", name)),
 					Icon: kit.IconPhoneIncoming, Variant: kit.VariantSuccess, Size: kit.SizeSm, Disabled: d.placing || d.busy}).TabStop(r.Current)
 				if b.Clicked() {
@@ -453,9 +463,10 @@ func (d *Dest) detailView(c *ui.Context, env theme.Env, loc i18n.Localizer, f sh
 	name := present.Sanitize(ct.Name, present.RemoteNameLimit)
 	addr := present.Sanitize(ct.Address, 160)
 	st, label := d.status(loc, ct.ID)
+	sp := vm.Space(env)
 	kit.ScrollArea(c, kit.ScrollProps{}, func() {
-		w := min(f.Width, vm.CardMaxWidth+2*vm.Pad)
-		ui.Column(c.Key("detail")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(w).MaxWidth(f.Width).Padding(vm.Pad).Gap(vm.Gap).Children(func() {
+		w := min(f.Width, vm.CardMaxWidth+2*sp.Pad)
+		ui.Column(c.Key("detail")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(w).MaxWidth(f.Width).Padding(sp.Pad).Gap(sp.Gap).Children(func() {
 			if f.Compact() {
 				if kit.Button(c, kit.ButtonProps{Key: "back", Label: loc.T(i18n.TabContacts), AccessLabel: tr(loc, strBack), Icon: kit.IconChevronLeft,
 					Variant: kit.VariantGhost, Size: kit.SizeSm}).AlignSelf(ui.Start).Clicked() {
@@ -466,7 +477,7 @@ func (d *Dest) detailView(c *ui.Context, env theme.Env, loc i18n.Localizer, f sh
 				kit.ErrorNotice(c, kit.NoticeProps{Key: "contacts-notice", Severity: kit.NoticeInfo, Title: d.notice})
 			}
 			d.callLines(c, env, loc)
-			ui.Row(c.Key("head")).AlignItems(ui.Center).Gap(vm.Gap).Children(func() {
+			ui.Row(c.Key("head")).AlignItems(ui.Center).Gap(sp.Gap).Children(func() {
 				kit.Avatar(c, kit.AvatarProps{Key: "avatar", Name: name, Size: tokens.AvatarLarge, Tone: kit.ToneAuto, Presence: st})
 				ui.Column(c.Key("who")).Grow(1).MinWidth(0).Gap(tokens.CallGapTight).Children(func() {
 					kit.Text(c, name, tokens.CallerName).SingleLine().TextColor(env.P.Text)
@@ -478,9 +489,9 @@ func (d *Dest) detailView(c *ui.Context, env theme.Env, loc i18n.Localizer, f sh
 					}
 				})
 			})
-			ui.Column(c.Key("facts")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+			ui.Column(c.Key("facts")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 				fact(c, env, "address", loc.T(i18n.ContactAddress), func() {
-					ui.Row(c.Key("address-row")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
+					ui.Row(c.Key("address-row")).AlignItems(ui.Center).Gap(sp.GapSmall).Children(func() {
 						kit.Text(c, addr, tokens.CallerNumber).TruncateMiddle().SingleLine().Grow(1).MinWidth(0).Selectable()
 						if kit.CopyButton(c, kit.CopyButtonProps{Key: "copy-address", Label: loc.Tr(i18n.ContactCopyNamed, i18n.A("name", name)), CopiedLabel: loc.T(i18n.NumberCopied)}) {
 							c.WriteClipboard(ct.Address)
@@ -495,8 +506,8 @@ func (d *Dest) detailView(c *ui.Context, env theme.Env, loc i18n.Localizer, f sh
 				}
 			})
 			reason := d.reason(f, loc, ct.Address)
-			ui.Column(c.Key("actions")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
-				ui.Row(c.Key("buttons")).Wrap().Gap(vm.GapSmall).Children(func() {
+			ui.Column(c.Key("actions")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
+				ui.Row(c.Key("buttons")).Wrap().Gap(sp.GapSmall).Children(func() {
 					if kit.Button(c, kit.ButtonProps{Key: "call", Label: loc.T(i18n.ContactDial), AccessLabel: loc.Tr(i18n.ContactDialNamed, i18n.A("name", name)), Icon: kit.IconPhone,
 						Variant: kit.VariantSuccess, Disabled: reason.IsSome() || d.busy}).Clicked() {
 						d.call(f, ct)
@@ -541,9 +552,10 @@ func (d *Dest) formView(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 		title = tr(loc, strFormEditTitle)
 	}
 	auto := fm.focus == 1
+	sp := vm.Space(env)
 	kit.ScrollArea(c, kit.ScrollProps{}, func() {
-		w := min(f.Width, vm.CardMaxWidth+2*vm.Pad)
-		ui.Column(c.Key("form")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(w).MaxWidth(f.Width).Padding(vm.Pad).Gap(vm.Gap).Role(ui.RoleGroup).Label(title).Children(func() {
+		w := min(f.Width, vm.CardMaxWidth+2*sp.Pad)
+		ui.Column(c.Key("form")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(w).MaxWidth(f.Width).Padding(sp.Pad).Gap(sp.Gap).Role(ui.RoleGroup).Label(title).Children(func() {
 			kit.Text(c, title, tokens.PageTitle).SingleLine()
 			kit.Text(c, loc.T(i18n.ContactRequiredHint), tokens.FieldHelp).TextColor(env.P.TextSecondary)
 			if e := fm.generalErr(); e != nil {
@@ -555,8 +567,8 @@ func (d *Dest) formView(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 			submit = d.field(c, env, loc, fm, fEmail, loc.T(i18n.ContactEmail), false, &fm.cur.Email, false, false) || submit
 			d.field(c, env, loc, fm, fNotes, loc.T(i18n.ContactNotes), false, &fm.cur.Notes, true, false)
 			can := fm.canSave()
-			ui.Column(c.Key("form-actions")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
-				ui.Row(c.Key("buttons")).Wrap().Gap(vm.GapSmall).Justify(ui.End).Children(func() {
+			ui.Column(c.Key("form-actions")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
+				ui.Row(c.Key("buttons")).Wrap().Gap(sp.GapSmall).Justify(ui.End).Children(func() {
 					if kit.Button(c, kit.ButtonProps{Key: "cancel", Label: loc.T(i18n.Cancel), Variant: kit.VariantOutline, Disabled: d.busy}).Clicked() {
 						d.closeForm()
 					}

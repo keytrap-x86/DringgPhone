@@ -47,6 +47,7 @@ func (d *Dest) logsPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 		d.logs.loaded, d.logs.copied = true, false
 	}
 	lines := d.logs.lines
+	sp := vm.Space(env)
 	ui.Column(c.Key("logs")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		d.scroll(c, f, "logs-scroll", func(inner float32) {
 			d.header(c, env, loc, f, present.SettingsPaneLogs.Title(loc))
@@ -57,7 +58,7 @@ func (d *Dest) logsPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 				} else {
 					help(c, env, tr(loc, kLogsMemory))
 				}
-				ui.Row(c.Key("logs-actions")).Wrap().AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
+				ui.Row(c.Key("logs-actions")).Wrap().AlignItems(ui.Center).Gap(sp.GapSmall).Children(func() {
 					if kit.Button(c, kit.ButtonProps{Key: "logs-copy", Label: tr(loc, kLogsCopy), Icon: kit.IconCopy, Variant: kit.VariantOutline,
 						Size: kit.SizeSm, Disabled: len(lines) == 0}).Clicked() {
 						c.WriteClipboard(logText(lines))
@@ -74,10 +75,10 @@ func (d *Dest) logsPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 					return
 				}
 				first := max(len(lines)-logsShown, 0)
-				ui.Column(c.Key("logs-list")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Role(ui.RoleList).Label(tr(loc, kLogsList)).Children(func() {
+				ui.Column(c.Key("logs-list")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Role(ui.RoleList).Label(tr(loc, kLogsList)).Children(func() {
 					for i := len(lines) - 1; i >= first; i-- {
 						l := lines[i]
-						ui.Row(c.Key(d.logs.rev - uint64(len(lines)-1-i))).AlignItems(ui.Start).Gap(vm.GapSmall).Role(ui.RoleListItem).Children(func() {
+						ui.Row(c.Key(d.logs.rev - uint64(len(lines)-1-i))).AlignItems(ui.Start).Gap(sp.GapSmall).Role(ui.RoleListItem).Children(func() {
 							kit.Text(c, l.At.Format("15:04:05"), tokens.ListRowMeta).Shrink(0).TextColor(env.P.TextMuted)
 							kit.Text(c, l.Text, tokens.ListRowMeta).Grow(1).MinWidth(0)
 						})

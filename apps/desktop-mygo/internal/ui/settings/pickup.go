@@ -50,8 +50,13 @@ func (d *Dest) formPickup(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *
 	p := &fm.pickup
 	bad := (p.touched || fm.attempted) && p.problem() != domain.PickupOK
 	label, hint := loc.P(i18n.PickupSettingsLabel), loc.P(i18n.PickupSettingsHelp)
-	ui.Column(c.Key("pickup-group")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Role(ui.RoleGroup).Label(label).Children(func() {
-		ui.Column(c.Key("pickup-code")).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
+	sp := vm.Space(env)
+	fieldGap := tokens.DialFieldGap
+	if env.Compact {
+		fieldGap = tokens.CompactFormFieldGap
+	}
+	ui.Column(c.Key("pickup-group")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Role(ui.RoleGroup).Label(label).Children(func() {
+		ui.Column(c.Key("pickup-code")).AlignItems(ui.Stretch).Gap(fieldGap).Children(func() {
 			kit.Text(c, label, tokens.FieldLabel)
 			in := kit.Input(c, kit.InputProps{Key: "in", Value: &p.code, Placeholder: pickupCodeExample, AccessLabel: label, Invalid: bad, Disabled: fm.saving,
 				NoSuggestions: true, MaxLength: 16})

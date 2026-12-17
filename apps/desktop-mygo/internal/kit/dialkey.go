@@ -92,12 +92,30 @@ func (s KeySize) Dimensions() (w, h float32) {
 
 // GridHeight returns the nominal height of a 4-row keypad of this size.
 func (s KeySize) GridHeight() float32 {
+	return s.GridHeightFor(false)
+}
+
+// GridHeightFor returns the nominal height of a 4-row keypad, tightened for compact mode.
+func (s KeySize) GridHeightFor(compact bool) float32 {
 	_, h := s.Dimensions()
-	return 4*h + 3*s.gap()
+	return 4*h + 3*s.gapFor(compact)
 }
 
 // gap is the gap between keys of this size.
 func (s KeySize) gap() float32 {
+	return s.gapFor(false)
+}
+
+func (s KeySize) gapFor(compact bool) float32 {
+	if compact {
+		switch s {
+		case KeyShort:
+			return tokens.CompactKeyGapShort
+		case KeyWide:
+			return tokens.CompactKeyGapWide
+		}
+		return tokens.CompactKeyGap
+	}
 	switch s {
 	case KeyShort:
 		return tokens.KeyGapShort
@@ -404,7 +422,7 @@ func Keypad(c *ui.Context, p KeypadProps) KeypadResult {
 		cc = c.Key(p.Key)
 	}
 	now := c.Now()
-	gap := p.Size.gap()
+	gap := p.Size.gapFor(theme.Of(cc).Compact)
 	grid := ui.Column(cc).AlignSelf(ui.Start).Shrink(0).Gap(gap).Role(ui.RoleGroup).Label(p.AccessLabel)
 	nav := ui.Local(grid, "nav", func() keypadNav { return keypadNav{want: -1} })
 	long := ui.Local(grid, "long", func() keypadLong { return keypadLong{idx: -1} })

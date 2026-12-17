@@ -15,6 +15,7 @@ import (
 	"dringgphone/desktop/internal/core/i18n"
 	"dringgphone/desktop/internal/core/present"
 	"dringgphone/desktop/internal/kit"
+	"dringgphone/desktop/internal/theme"
 	"dringgphone/desktop/internal/tokens"
 )
 
@@ -128,7 +129,11 @@ func (s *State) picker(c *ui.Context, loc i18n.Localizer, ringing bool, key, lab
 	if ringing {
 		*open = false
 	}
-	ui.Column(c.Key(key)).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
+	gap := tokens.DialFieldGap
+	if theme.Of(c).Compact {
+		gap = tokens.CompactFormFieldGap
+	}
+	ui.Column(c.Key(key)).AlignItems(ui.Stretch).Gap(gap).Children(func() {
 		kit.Text(c, label, tokens.FieldLabel)
 		if kit.Select(c, kit.SelectProps{Key: "select", Value: value, Options: Options(loc, choices, *value), AccessLabel: label, Wrap: true, Open: open}).AlignSelf(ui.Stretch).Changed() {
 			for _, ch := range choices {

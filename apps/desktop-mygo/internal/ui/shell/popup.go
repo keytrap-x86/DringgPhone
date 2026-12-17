@@ -15,10 +15,10 @@ import (
 // windows cannot send Answer or Decline twice. Both views run on the UI thread.
 // No Bind is needed: IncomingUI owns the panel's subscription and redraws.
 func (w *Window) PopupView(c *ui.Context, open func()) {
-	env := w.themes.Apply(c)
 	// Do not refresh/observe the main screen here: that would acknowledge missed
 	// calls merely because its last destination was Calls before closing to tray.
 	s := w.core.Snapshot()
+	env := w.themes.ApplyWith(c, s.CompactMode)
 	w.pruneCallMaps(s)
 	b, ok := present.IncomingBanner(w.loc, s.State, intents.AccountTitleIn).Get()
 	ui.Column(c).Fill().Background(env.P.Surface).TextColor(env.P.Text).Children(func() {

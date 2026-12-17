@@ -184,13 +184,17 @@ func CallBar(c *ui.Context, p CallBarProps) CallBarResult {
 		name = p.Name
 	}
 	scaled := textScale(c) > 1
+	barH, barPadX, barGap := tokens.CallBarHeight, tokens.CallBarPadX, tokens.CallBarGap
+	if env.Compact {
+		barH, barPadX, barGap = tokens.CompactCallBarHeight, tokens.CompactCallBarPadX, tokens.CompactCallBarGap
+	}
 	e = e.AlignSelf(ui.Stretch).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
 		TextColor(env.P.Text).
 		Background(fade(e, env, "bg", bg)).BorderWidth(tokens.BorderWidth, 0, tokens.BorderWidth, 0).BorderColor(tone.Border)
 	if scaled {
-		e = e.MinHeight(tokens.CallBarHeight).Padding(tokens.CallGapSmall, 0)
+		e = e.MinHeight(barH).Padding(tokens.CallGapSmall, 0)
 	} else {
-		e = e.Height(tokens.CallBarHeight)
+		e = e.Height(barH)
 	}
 	res.Rect = e.Bounds()
 	av := tokens.CallBarAvatar
@@ -202,11 +206,11 @@ func CallBar(c *ui.Context, p CallBarProps) CallBarResult {
 	e.Children(func() {
 		// The content is capped (tokens.CallBarContentMax), so that on a very wide
 		// window the name is not a screen away from its buttons.
-		ui.Row(c.Key("content")).Grow(1).MaxWidth(tokens.CallBarContentMax).AlignItems(ui.Center).Padding(0, tokens.CallBarPadX, 0, 0).Gap(tokens.CallBarGap).Children(func() {
+		ui.Row(c.Key("content")).Grow(1).MaxWidth(tokens.CallBarContentMax).AlignItems(ui.Center).Padding(0, barPadX, 0, 0).Gap(barGap).Children(func() {
 			open = ui.ButtonBase(c.Key("open"))
 			st := stateOf(open, false)
 			open = open.Label(name).Description(p.DurationLabel).Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).AlignItems(ui.Center).
-				Gap(tokens.CallBarGap).Padding(0, 0, 0, tokens.CallBarPadX).FocusRing(false).Cursor(ui.CursorPointer)
+				Gap(barGap).Padding(0, 0, 0, barPadX).FocusRing(false).Cursor(ui.CursorPointer)
 			if st.Focus {
 				open = supportOutline(open, env, tokens.OutlineOffsetInset)
 			}

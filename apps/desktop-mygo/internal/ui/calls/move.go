@@ -161,6 +161,7 @@ func (d *Dest) moveView(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 	case len(targets) == 0:
 		reason = vm.RefusalText(loc, intents.RefuseInvalidTargets)
 	}
+	sp := vm.Space(env)
 	res := kit.TransferPanel(c, kit.TransferPanelProps{
 		Handle: &m.handle, Key: "move", Title: loc.H(i18n.MovePanelTitle, i18n.A("name", m.name)), CloseLabel: loc.H(i18n.MoveCancel),
 		CancelLabel: loc.H(i18n.MoveCancel), ConfirmLabel: loc.H(i18n.MoveRing), ConfirmDisabled: reason != "" || len(targets) == 0 || !fetched || !online, DisabledReason: reason,
@@ -170,7 +171,7 @@ func (d *Dest) moveView(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 		},
 		Results: func() {
 			if !fetched { // loading
-				ui.Row(c.Key("move-loading")).AlignItems(ui.Center).Gap(vm.GapSmall).Role(ui.RoleStatus).Label(loc.H(i18n.MoveReasonPeersUnknown)).Children(func() {
+				ui.Row(c.Key("move-loading")).AlignItems(ui.Center).Gap(sp.GapSmall).Role(ui.RoleStatus).Label(loc.H(i18n.MoveReasonPeersUnknown)).Children(func() {
 					kit.Spinner(c, tokens.StateIconSize)
 					kit.Text(c, loc.H(i18n.MoveReasonPeersUnknown), tokens.FieldHelp).TextColor(env.P.TextSecondary)
 				})
@@ -184,7 +185,7 @@ func (d *Dest) moveView(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 			}
 			for _, ch := range choices {
 				on := m.sel[ch.ID] && ch.Online
-				ui.Row(c.Key("dev-" + ch.ID)).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
+				ui.Row(c.Key("dev-" + ch.ID)).AlignItems(ui.Center).Gap(sp.GapSmall).Children(func() {
 					cb := kit.Checkbox(c, kit.CheckboxProps{Key: "check", Checked: &on, Label: ch.Label, AccessLabel: ch.Label + ", " + ch.Kind, Disabled: !ch.Online || m.busy})
 					cb.Grow(1).Shrink(1).MinWidth(0)
 					ui.Icon(c, ch.Icon).FontSize(tokens.StateIconSize).TextColor(env.P.TextSecondary).Shrink(0).AccessHidden(true)
@@ -199,7 +200,7 @@ func (d *Dest) moveView(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 			if m.err == "" {
 				return
 			}
-			ui.Row(c.Key("move-error")).AlignItems(ui.Center).Gap(vm.GapSmall).Role(ui.RoleAlert).Label(m.err).TextColor(env.P.Danger).Children(func() {
+			ui.Row(c.Key("move-error")).AlignItems(ui.Center).Gap(sp.GapSmall).Role(ui.RoleAlert).Label(m.err).TextColor(env.P.Danger).Children(func() {
 				ui.Icon(c, kit.IconCircleAlert).FontSize(tokens.StateIconSize).Shrink(0)
 				kit.Text(c, m.err, tokens.CallCaption).Shrink(1).MinWidth(0)
 			})

@@ -92,6 +92,7 @@ type Dest struct {
 	viewH, colY, above float32
 	keysH              map[kit.KeySize]float32
 	keysScale          float32
+	keysCompact        bool
 	lastKeySize        kit.KeySize
 	hasLastKeySize     bool
 	// noFit: the keys do not fit the body, so the footer carries the toggle.
@@ -326,11 +327,12 @@ func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 }
 
 // scroll is the scrolling column of a pane, padded and centred at the card width.
-func (d *Dest) scroll(c *ui.Context, f shell.Frame, body func(width float32)) {
-	inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad) - 2*vm.Pad
+func (d *Dest) scroll(c *ui.Context, env theme.Env, f shell.Frame, body func(width float32)) {
+	sp := vm.Space(env)
+	inner := min(f.Width, vm.CardMaxWidth+2*sp.Pad) - 2*sp.Pad
 	sa := kit.ScrollArea(c, kit.ScrollProps{}, func() {
-		col := ui.Column(c.Key("dial")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(inner + 2*vm.Pad).MaxWidth(f.Width).
-			Padding(vm.Pad, vm.Pad, vm.GapSmall, vm.Pad).Gap(vm.Gap)
+		col := ui.Column(c.Key("dial")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(inner + 2*sp.Pad).MaxWidth(f.Width).
+			Padding(sp.Pad, sp.Pad, sp.GapSmall, sp.Pad).Gap(sp.Gap)
 		d.colY = col.Bounds().Y // the top of the whole body, as the last layout has it (scrolled or not)
 		col.Children(func() {
 			body(inner)
@@ -352,8 +354,9 @@ func (d *Dest) compact(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 // In the compact layout the suggestions are inline and push the keys away; in the medium and wide ones they float over the keypad
 // (kit.DialField, not Inline): nothing moves when the list closes under a press.
 func (d *Dest) column(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	sp := vm.Space(env)
 	ui.Column(c.Key("dial-compact")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		d.scroll(c, f, func(w float32) {
+		d.scroll(c, env, f, func(w float32) {
 			d.selector(c, env, loc, f)
 			// the refusal of a call sits above the field: the suggestions closing under a press on its Dismiss must not move it
 			d.callError(c, loc)
@@ -361,10 +364,10 @@ func (d *Dest) column(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 				d.pad(c, env, loc, f, w)
 			}
 		})
-		inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad)
+		inner := min(f.Width, vm.CardMaxWidth+2*sp.Pad)
 		ui.Column(c.Key("call-footer")).AlignSelf(ui.Center).Width(inner).MaxWidth(f.Width).AlignItems(ui.Stretch).Shrink(0).
-			Padding(vm.GapSmall, vm.Pad, vm.Pad, vm.Pad).Children(func() {
-			ui.Row(c.Key("call-row")).AlignItems(ui.Start).Gap(vm.GapSmall).Children(func() {
+			Padding(sp.GapSmall, sp.Pad, sp.Pad, sp.Pad).Children(func() {
+			ui.Row(c.Key("call-row")).AlignItems(ui.Start).Gap(sp.GapSmall).Children(func() {
 				if d.noFit {
 					// the keys do not fit the room: this shows them (the body scrolls) and hides them again; it is pinned with Call, so it is
 					// never cut by it and always within reach
@@ -385,8 +388,9 @@ func (d *Dest) column(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 // recentList is the list pane of the medium and wide layouts: the last calls, each one gesture from a call back (the history
 // rows with their call-back button always visible). Without a source or without calls it says so.
 func (d *Dest) recentList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
+	sp := vm.Space(env)
 	ui.Column(c.Key("recents")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		ui.Row(c.Key("recents-head")).AlignItems(ui.Center).Padding(vm.Pad, vm.Pad, vm.GapSmall, vm.Pad).Children(func() {
+		ui.Row(c.Key("recents-head")).AlignItems(ui.Center).Padding(sp.Pad, sp.Pad, sp.GapSmall, sp.Pad).Children(func() {
 			kit.Text(c, uistr.T(loc, uistr.RecentsTitle), tokens.PageTitle).Grow(1).MinWidth(0).SingleLine().Role(ui.RoleHeading).Level(1)
 		})
 		if len(d.recents) == 0 {
@@ -546,7 +550,8 @@ func (d *Dest) selector(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 				d.acctSel = i
 			}
 		}
-		ui.Column(c.Key("account")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+		sp := vm.Space(env)
+		ui.Column(c.Key("account")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 			kit.Text(c, loc.T(i18n.CallFrom), tokens.FieldLabel)
 			if len(dialable) <= 3 {
 				var opts []kit.SegmentedOption
@@ -583,12 +588,16 @@ func (d *Dest) selector(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 // that fits vertically inside the scrolling dial body, stepping down from KeyWide
 // through KeyRoomy and KeyCompact to KeyShort before collapsing the keypad behind
 // the footer toggle.
-func (d *Dest) pickKeySize(f shell.Frame, width float32) (size kit.KeySize, fits bool) {
+func (d *Dest) pickKeySize(env theme.Env, f shell.Frame, width float32) (size kit.KeySize, fits bool) {
 	maxSize := kit.KeySizeForRoom(f.Layout.Width, width)
+	if env.Compact && maxSize == kit.KeyWide {
+		maxSize = kit.KeyRoomy
+	}
 	if d.viewH <= 0 || d.above <= 0 {
 		return maxSize, true
 	}
-	availH := d.viewH - d.above - vm.GapSmall
+	sp := vm.Space(env)
+	availH := d.viewH - d.above - sp.GapSmall
 	order := []kit.KeySize{kit.KeyWide, kit.KeyRoomy, kit.KeyCompact, kit.KeyShort}
 	start := 0
 	for i, s := range order {
@@ -598,7 +607,7 @@ func (d *Dest) pickKeySize(f shell.Frame, width float32) (size kit.KeySize, fits
 		}
 	}
 	for _, cand := range order[start:] {
-		need := cand.GridHeight()
+		need := cand.GridHeightFor(env.Compact)
 		if measured, ok := d.keysH[cand]; ok {
 			need = measured
 		}
@@ -613,8 +622,8 @@ func (d *Dest) pickKeySize(f shell.Frame, width float32) (size kit.KeySize, fits
 // key size cannot fit between what sits above them and the Call footer under them, and only then. The Call footer then carries a
 // toggle that shows them anyway (scrolling) and hides them again; it is there while they do not fit (d.noFit), never in the
 // scrolling body, where it could end up half under the footer.
-func (d *Dest) keysHidden(f shell.Frame, width float32) (kit.KeySize, bool) {
-	sz, fits := d.pickKeySize(f, width)
+func (d *Dest) keysHidden(env theme.Env, f shell.Frame, width float32) (kit.KeySize, bool) {
+	sz, fits := d.pickKeySize(env, f, width)
 	d.noFit = !fits
 	if !d.noFit {
 		d.padShown = false
@@ -632,20 +641,22 @@ func (d *Dest) slotAt(e ui.Element) {
 // pad is the keypad, with the choice of what its keys do while a call is on the speaker (UI-076..078). Where even the compact
 // short keys do not fit, the keys give way to a toggle pinned with Call (keysHidden); the choice of what they do never does.
 func (d *Dest) pad(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, width float32) {
-	if sc := c.Preferences().TextScale; sc != d.keysScale {
+	if sc := c.Preferences().TextScale; sc != d.keysScale || env.Compact != d.keysCompact {
 		d.keysScale = sc
+		d.keysCompact = env.Compact
 		d.keysH = nil
 		d.hasLastKeySize = false
 	}
+	sp := vm.Space(env)
 	onSpeaker := present.DTMFTarget(f.Snap.State.AudioFocusCall()).IsSome()
 	if d.flashKey != "" {
 		d.flash.Trigger(c.Now(), d.flashKey)
 		d.flashKey = ""
 	}
-	ui.Column(c.Key("pad")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+	ui.Column(c.Key("pad")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 		if onSpeaker {
 			d.modeSel = int(d.svc.PadMode())
-			ui.Column(c.Key("mode")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+			ui.Column(c.Key("mode")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 				kit.Text(c, loc.T(i18n.PadKeysDo), tokens.FieldLabel)
 				if kit.Segmented(c, kit.SegmentedProps{Key: "padmode", Selected: &d.modeSel, AccessLabel: loc.T(i18n.PadKeysDo), Fill: true, Wrap: true,
 					Options: []kit.SegmentedOption{{Label: loc.T(i18n.SendTones)}, {Label: loc.T(i18n.DialNewCall)}}}).Changed {
@@ -660,7 +671,7 @@ func (d *Dest) pad(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fra
 				}
 			})
 		}
-		keySize, hidden := d.keysHidden(f, width)
+		keySize, hidden := d.keysHidden(env, f, width)
 		if hidden {
 			d.hasLastKeySize = false
 			// nothing is drawn where the keys go but a marker that tells where they would begin (slotAt)
@@ -698,7 +709,8 @@ func (d *Dest) pad(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fra
 // callButton is the Call button and the reason it is disabled.
 func (d *Dest) callButton(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame) {
 	reason := d.reason(f, loc, d.text)
-	ui.Column(c.Key("call-area")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("call-area")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 		b := kit.Button(c, kit.ButtonProps{Key: "call", Label: loc.T(i18n.Call), Icon: kit.IconPhone, Variant: kit.VariantSuccess, Size: kit.SizeCall,
 			Disabled: reason.IsSome()}).AlignSelf(ui.Stretch)
 		probe := "call"

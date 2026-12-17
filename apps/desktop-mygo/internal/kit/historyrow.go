@@ -94,7 +94,11 @@ func (s rowShell) run(c *ui.Context, env theme.Env, minH float32, main func(), t
 	if s.List != nil {
 		return s.runInList(c, cc, env, minH, main, trailing)
 	}
-	row := ui.Row(cc).AlignSelf(ui.Stretch).MinHeight(minH).AlignItems(ui.Center).Gap(tokens.RowGap).Shrink(0)
+	rowGap, rowPadY, rowPadX := tokens.RowGap, tokens.RowPadY, tokens.RowPadX
+	if env.Compact {
+		rowGap, rowPadY, rowPadX = tokens.CompactRowGap, tokens.CompactRowPadY, tokens.CompactRowPadX
+	}
+	row := ui.Row(cc).AlignSelf(ui.Stretch).MinHeight(minH).AlignItems(ui.Center).Gap(rowGap).Shrink(0)
 	rect = row.Bounds()
 	hovered := row.Hovered()
 	within := row.FocusWithin()
@@ -111,7 +115,7 @@ func (s rowShell) run(c *ui.Context, env theme.Env, minH float32, main func(), t
 		mainBtn = ui.ButtonBase(c.Key("main"))
 		st := stateOf(mainBtn, false)
 		mainBtn = mainBtn.Label(s.AccessName).AccessSelected(s.Selected).Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).AlignItems(ui.Center).
-			Gap(tokens.RowGap).Padding(tokens.RowPadY, 0, tokens.RowPadY, tokens.RowPadX).FocusRing(false).Cursor(ui.CursorPointer)
+			Gap(rowGap).Padding(rowPadY, 0, rowPadY, rowPadX).FocusRing(false).Cursor(ui.CursorPointer)
 		if st.Focus {
 			mainBtn = supportOutline(mainBtn, env, tokens.OutlineOffsetInset)
 		}
@@ -136,8 +140,12 @@ func (s rowShell) run(c *ui.Context, env theme.Env, minH float32, main func(), t
 // runInList draws the row of a RowList.
 func (s rowShell) runInList(c, cc *ui.Context, env theme.Env, minH float32, main func(), trailing func(tab bool)) (clicked, activated bool, rect ui.Rect) {
 	r := s.List
+	rowGap, rowPadY, rowPadX := tokens.RowGap, tokens.RowPadY, tokens.RowPadX
+	if env.Compact {
+		rowGap, rowPadY, rowPadX = tokens.CompactRowGap, tokens.CompactRowPadY, tokens.CompactRowPadX
+	}
 	row := ui.Row(cc)
-	row = row.AlignSelf(ui.Stretch).MinHeight(minH).AlignItems(ui.Center).Gap(tokens.RowGap).Shrink(0).
+	row = row.AlignSelf(ui.Stretch).MinHeight(minH).AlignItems(ui.Center).Gap(rowGap).Shrink(0).
 		Background(fade(row, env, "bg", rowListLook(c, env, r)))
 	if s.Divider {
 		row = Rule(row, env, RuleTop, false)
@@ -146,7 +154,7 @@ func (s rowShell) runInList(c, cc *ui.Context, env theme.Env, minH float32, main
 	row.Children(func() {
 		rowListDecor(c, env, r)
 		ui.Row(c.Key("main")).Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).AlignItems(ui.Center).
-			Gap(tokens.RowGap).Padding(tokens.RowPadY, 0, tokens.RowPadY, tokens.RowPadX).Children(main)
+			Gap(rowGap).Padding(rowPadY, 0, rowPadY, rowPadX).Children(main)
 		show := r.Hovered || r.Current || s.Reveal
 		wrap := ui.Row(c.Key("trail")).Shrink(0).Padding(0, tokens.RowTrailPadEnd, 0, 0)
 		wrap = wrap.Opacity(fadeValue(wrap, env, "reveal", revealTarget(show)))
@@ -216,7 +224,11 @@ func HistoryRow(c *ui.Context, p HistoryRowProps) HistoryRowResult {
 	}
 	sh := rowShell{Selected: p.Selected, AccessName: name, Key: p.Key, Divider: p.Divider, Reveal: p.Reveal, List: p.List}
 	var back bool
-	res.Select, res.Activate, res.Rect = sh.run(c, env, tokens.RowHeight, func() {
+	rowH := tokens.RowHeight
+	if env.Compact {
+		rowH = tokens.CompactRowHeight
+	}
+	res.Select, res.Activate, res.Rect = sh.run(c, env, rowH, func() {
 		ui.Icon(c, DirectionIcon(p.Direction)).FontSize(tokens.RowDirIcon).Shrink(0).TextColor(iconCol).AccessHidden(true)
 		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(tokens.CallGapTight).Children(func() {
 			Text(c, p.Name, tokens.ListRowName).SingleLine().TextColor(env.P.Text)
@@ -287,7 +299,11 @@ func ContactRow(c *ui.Context, p ContactRowProps) ContactRowResult {
 	}
 	sh := rowShell{Selected: p.Selected, AccessName: name, Key: p.Key, Divider: p.Divider, Reveal: p.Reveal, List: p.List}
 	var call bool
-	res.Select, res.Activate, res.Rect = sh.run(c, env, tokens.RowHeight, func() {
+	rowH := tokens.RowHeight
+	if env.Compact {
+		rowH = tokens.CompactRowHeight
+	}
+	res.Select, res.Activate, res.Rect = sh.run(c, env, rowH, func() {
 		Avatar(c, AvatarProps{Key: "av", Name: p.Name, Size: tokens.AvatarMedium, Presence: p.Status, PresenceRing: rowLookIn(env, p.Selected, p.List)})
 		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(tokens.CallGapTight).Children(func() {
 			Text(c, p.Name, tokens.ListRowName).SingleLine().TextColor(env.P.Text)

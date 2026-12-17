@@ -229,10 +229,14 @@ func Popover(c *ui.Context, p PopoverProps) PopoverResult {
 		if pl.Side == PopoverAbove {
 			gap = [4]float32{0, 0, tokens.PopoverOffset, 0}
 		}
+		popPad, popGap := tokens.PopoverPadding, tokens.PopoverGap
+		if env.Compact {
+			popPad, popGap = tokens.CompactPopoverPadding, tokens.CompactPopoverGap
+		}
 		panel = panel.AttachTo(p.Anchor, at, self).Margin(gap[0], gap[1], gap[2], gap[3]).
 			AttachEdgeMargin(tokens.PopoverEdgeGap).AttachedOrigin().
 			Width(width).MaxHeight(pl.MaxHeight).
-			Padding(tokens.PopoverPadding).Background(env.P.SurfaceRaised).Border(tokens.BorderWidth, env.P.Border).
+			Padding(popPad).Background(env.P.SurfaceRaised).Border(tokens.BorderWidth, env.P.Border).
 			Radius(tokens.Radius).Shadow(sh.X, sh.Y, sh.Blur, sh.Spread, sh.Resolve(env.P)).TextColor(env.P.Text).
 			Role(ui.RoleDialog).Label(p.AccessLabel).Focusable().FocusRing(false).Transition(tr)
 		if !wasShown {
@@ -246,7 +250,7 @@ func Popover(c *ui.Context, p PopoverProps) PopoverResult {
 		}
 		ui.Scroll(cc.Key("popover-scroll")).MinHeight(0).Shrink(1).Children(func() {
 			if p.Body != nil {
-				ui.Column(cc.Key("popover-body")).AlignItems(ui.Stretch).Gap(tokens.PopoverGap).Children(p.Body)
+				ui.Column(cc.Key("popover-body")).AlignItems(ui.Stretch).Gap(popGap).Children(p.Body)
 			}
 		})
 	})

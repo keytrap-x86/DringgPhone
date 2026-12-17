@@ -281,3 +281,19 @@ func TestKeyTonesDefaultOnAndRoundTrip(t *testing.T) {
 	p.SetKeyTones(true)
 	isTrue(t, NewAppPreferences(m, devIdentity()).KeyTones())
 }
+
+// The compact mode preference is off by default, writes nothing until toggled, round-trips under the identity-derived key,
+// and does not leak to other app identities.
+func TestCompactModeDefaultOffAndRoundTrip(t *testing.T) {
+	m, p := newPrefs()
+	isTrue(t, !p.CompactMode())
+	isTrue(t, m.IsEmpty())
+	p.SetCompactMode(true)
+	eq(t, platform.GetBool(m, "org.dringg.phone.desktop.dev.pref.compactMode"), domain.Some(true))
+	isTrue(t, NewAppPreferences(m, devIdentity()).CompactMode())
+	isTrue(t, !NewAppPreferences(m, platform.ProductionIdentity()).CompactMode(), "other app ids do not share it")
+	p.SetCompactMode(false)
+	isTrue(t, !NewAppPreferences(m, devIdentity()).CompactMode())
+	m.SetString("org.dringg.phone.desktop.dev.pref.compactMode", "True")
+	isTrue(t, !p.CompactMode(), "malformed bool reads as default (off)")
+}

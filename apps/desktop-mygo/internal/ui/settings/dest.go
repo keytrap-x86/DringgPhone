@@ -53,6 +53,8 @@ type Core interface {
 	SetKeyTones(on bool, done func())
 	// SetAutoRecord turns automatic local call recording on or off.
 	SetAutoRecord(on bool, done func())
+	// SetCompactMode turns compact spacing on or off (Snapshot.CompactMode changes at once).
+	SetCompactMode(on bool, done func())
 	// SetRecordingFolder sets the custom directory for local call recordings (empty restores the default).
 	SetRecordingFolder(dir string, done func())
 	SetSettingsPane(p present.SettingsPane, done func())

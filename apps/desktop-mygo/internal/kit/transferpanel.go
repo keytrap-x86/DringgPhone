@@ -66,7 +66,11 @@ func panelFrame(c *ui.Context, env theme.Env, key any, label string, tone CallTo
 	if tone != ToneNone {
 		bg, border = t.Soft, t.Border
 	}
-	e := ui.Column(cc).AlignSelf(ui.Stretch).Padding(tokens.TransferPad).Gap(tokens.TransferGap).Radius(tokens.Radius).Role(ui.RoleGroup).Label(label).
+	pad, gap := tokens.TransferPad, tokens.TransferGap
+	if env.Compact {
+		pad, gap = tokens.CompactTransferPad, tokens.CompactTransferGap
+	}
+	e := ui.Column(cc).AlignSelf(ui.Stretch).Padding(pad).Gap(gap).Radius(tokens.Radius).Role(ui.RoleGroup).Label(label).
 		Background(bg).Border(tokens.BorderWidth, border).TextColor(env.P.Text)
 	w := paneWidth(cc, e, given)
 	e.Children(func() { body(w) })
@@ -103,8 +107,12 @@ func TransferPanel(c *ui.Context, p TransferPanelProps) TransferPanelResult {
 			}
 			if i == 2 {
 				// The results scroll past four rows.
-				ScrollArea(c, ScrollProps{MaxHeight: tokens.TransferResultsMH, Label: p.ResultsLabel}, func() {
-					ui.Column(c.Key("results")).AlignSelf(ui.Stretch).Gap(tokens.TransferResultGap).Children(f)
+				rGap, rMH := tokens.TransferResultGap, tokens.TransferResultsMH
+				if env.Compact {
+					rGap, rMH = tokens.CompactTransferResultGap, 4*tokens.CompactTransferResultH
+				}
+				ScrollArea(c, ScrollProps{MaxHeight: rMH, Label: p.ResultsLabel}, func() {
+					ui.Column(c.Key("results")).AlignSelf(ui.Stretch).Gap(rGap).Children(f)
 				}).Shrink(0)
 				continue
 			}
@@ -177,8 +185,12 @@ func TransferResultRow(c *ui.Context, p TransferResultProps) bool {
 	if name == "" {
 		name = p.Name
 	}
-	e = e.Label(name).AccessSelected(p.Selected).AlignSelf(ui.Stretch).MinHeight(tokens.TransferResultH).Shrink(0).AlignItems(ui.Center).Gap(tokens.SuggestionGap).
-		Padding(tokens.TransferResultPadY, tokens.SuggestionRowPadX).Radius(tokens.Radius).FocusRing(false).Cursor(ui.CursorPointer).
+	resH, resGap, resPadX := tokens.TransferResultH, tokens.SuggestionGap, tokens.SuggestionRowPadX
+	if env.Compact {
+		resH, resGap, resPadX = tokens.CompactTransferResultH, tokens.CompactSuggestionGap, tokens.CompactSuggestionRowPadX
+	}
+	e = e.Label(name).AccessSelected(p.Selected).AlignSelf(ui.Stretch).MinHeight(resH).Shrink(0).AlignItems(ui.Center).Gap(resGap).
+		Padding(tokens.TransferResultPadY, resPadX).Radius(tokens.Radius).FocusRing(false).Cursor(ui.CursorPointer).
 		Background(fade(e, env, "bg", bg)).Border(tokens.BorderWidth, fade(e, env, "border", border))
 	if st.Focus {
 		e = supportOutline(e, env, tokens.OutlineOffsetInset)
@@ -208,8 +220,12 @@ func transferResultInList(c *ui.Context, env theme.Env, p TransferResultProps) b
 	} else if r.Hovered {
 		bg = env.P.Hover
 	}
-	e = e.AlignSelf(ui.Stretch).MinHeight(tokens.TransferResultH).Shrink(0).AlignItems(ui.Center).Gap(tokens.SuggestionGap).
-		Padding(tokens.TransferResultPadY, tokens.SuggestionRowPadX).Radius(tokens.Radius).
+	resH, resGap, resPadX := tokens.TransferResultH, tokens.SuggestionGap, tokens.SuggestionRowPadX
+	if env.Compact {
+		resH, resGap, resPadX = tokens.CompactTransferResultH, tokens.CompactSuggestionGap, tokens.CompactSuggestionRowPadX
+	}
+	e = e.AlignSelf(ui.Stretch).MinHeight(resH).Shrink(0).AlignItems(ui.Center).Gap(resGap).
+		Padding(tokens.TransferResultPadY, resPadX).Radius(tokens.Radius).
 		Background(fade(e, env, "bg", bg)).Border(tokens.BorderWidth, fade(e, env, "border", border))
 	e.Children(func() {
 		rowListDecor(c, env, r)

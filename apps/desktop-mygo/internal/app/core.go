@@ -163,6 +163,8 @@ type Core struct {
 	keyTonePlayer atomic.Pointer[keytone.Player]
 	// autoRecord and recordingFolder are the local call recording preferences (Snapshot.AutoRecord / Snapshot.RecordingFolder).
 	autoRecord      atomic.Bool
+	// compactMode is the compact layout density preference (Snapshot.CompactMode).
+	compactMode     atomic.Bool
 	recMu           sync.Mutex
 	recordingFolder string
 	autoRecorded    map[domain.CallID]bool
@@ -348,6 +350,7 @@ func (b *Boot) Build() (*Core, error) {
 	c.voiceViz.Store(int32(c.appPrefs.VoiceVisualizer()))
 	c.keyTones.Store(c.appPrefs.KeyTones())
 	c.autoRecord.Store(c.appPrefs.AutoRecord())
+	c.compactMode.Store(c.appPrefs.CompactMode())
 	c.recordingFolder = c.appPrefs.RecordingFolder()
 	c.env.Network.Start()
 	c.pub = newPublisher()
@@ -610,6 +613,8 @@ type Snapshot struct {
 	KeyTones bool
 	// AutoRecord is the auto-record calls preference (updated at once by SetAutoRecord).
 	AutoRecord bool
+	// CompactMode is the compact spacing preference (updated at once by SetCompactMode).
+	CompactMode bool
 	// RecordingFolder is the custom recordings directory (empty = DefaultRecordingsDir).
 	RecordingFolder string
 	// DefaultRecordingFolder is the default app-private recordings directory.
@@ -647,7 +652,7 @@ func (c *Core) publication() *Snapshot {
 		Quitting: c.quitting.Load(), Resyncs: c.resyncs.Load(), Tray: c.TrayStatus(), OS: c.OSStatus(),
 		Ticking: present.NeedsDurationTicker(st), Now: c.store.Clock().Now(),
 		SlowCall: c.slowCall.status(), AudioReloads: c.audioReloads.Load(), SettingsPane: present.SettingsPane(c.settingsPane.Load()),
-		KeepRunning: c.keepRunning.Load(), VoiceViz: present.VoiceVisualizer(c.voiceViz.Load()), KeyTones: c.keyTones.Load(), AutoRecord: c.autoRecord.Load(), RecordingFolder: c.EffectiveRecordingsDir(), DefaultRecordingFolder: c.DefaultRecordingsDir(), Ringtone: c.ringtoneStatus(), PresenceRevision: c.presenceRev.Load(), NavSeq: c.nav.seq(),
+		KeepRunning: c.keepRunning.Load(), VoiceViz: present.VoiceVisualizer(c.voiceViz.Load()), KeyTones: c.keyTones.Load(), AutoRecord: c.autoRecord.Load(), CompactMode: c.compactMode.Load(), RecordingFolder: c.EffectiveRecordingsDir(), DefaultRecordingFolder: c.DefaultRecordingsDir(), Ringtone: c.ringtoneStatus(), PresenceRevision: c.presenceRev.Load(), NavSeq: c.nav.seq(),
 	}
 	s.DialSelected, s.DialEffective = c.dialAccounts(st)
 	c.consultMu.Lock()

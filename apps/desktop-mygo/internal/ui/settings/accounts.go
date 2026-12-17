@@ -339,9 +339,10 @@ func (d *Dest) accountCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 		}
 	}
 	address := present.Sanitize(profile.Settings.Username+"@"+profile.Settings.Domain, 160)
+	sp := vm.Space(env)
 	kit.Card(c, kit.CardProps{Variant: kit.CardFlush, Label: loc.Tr(i18n.TitleCommaStatus, i18n.A("title", a.Title), i18n.A("status", a.Pill.Text)), Key: a.Profile}, func() {
-		ui.Column(c.Key("in")).AlignItems(ui.Stretch).Padding(vm.Pad).Gap(vm.GapSmall).Children(func() {
-			ui.Row(c.Key("head")).AlignItems(ui.Center).Wrap().Gap(vm.GapSmall).Children(func() {
+		ui.Column(c.Key("in")).AlignItems(ui.Stretch).Padding(sp.Pad).Gap(sp.GapSmall).Children(func() {
+			ui.Row(c.Key("head")).AlignItems(ui.Center).Wrap().Gap(sp.GapSmall).Children(func() {
 				ui.Column(c.Key("names")).Grow(1).MinWidth(0).Children(func() {
 					kit.Text(c, a.Title, tokens.CardTitle)
 					if address != "@" && address != a.Title {
@@ -384,7 +385,8 @@ func (d *Dest) accountCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 }
 
 func (d *Dest) registrationNotice(c *ui.Context, env theme.Env, loc i18n.Localizer, a vm.Account, n present.RegistrationNotice) {
-	ui.Column(c.Key("notice")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("notice")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 		kit.Text(c, n.Text, tokens.InlineNotice).TextColor(env.P.TextSecondary).Role(ui.RoleStatus)
 		if tech, ok := n.TechnicalDetail.Get(); ok && tech != "" {
 			open := d.acc.techOpen[a.Profile]
@@ -435,11 +437,12 @@ func (d *Dest) retry(loc i18n.Localizer, id domain.UUID) {
 }
 
 func (d *Dest) accountActions(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, a vm.Account, p state.AccountProfile, focusEdit bool) {
-	ui.Row(c.Key("actions")).AlignItems(ui.Center).Wrap().Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(env)
+	ui.Row(c.Key("actions")).AlignItems(ui.Center).Wrap().Gap(sp.GapSmall).Children(func() {
 		sw := d.acc.toggle(a.Profile)
 		on := sw.fl.value(p.Settings.Enabled)
 		sw.on = on
-		ui.Row(c.Key("enable")).AlignItems(ui.Center).Gap(vm.GapSmall).Grow(1).Children(func() {
+		ui.Row(c.Key("enable")).AlignItems(ui.Center).Gap(sp.GapSmall).Grow(1).Children(func() {
 			kit.Text(c, tr(loc, kEnabled), tokens.Body)
 			if kit.Toggle(c, kit.ToggleProps{Key: "t", On: &sw.on, AccessLabel: tr(loc, kEnableNamed, i18n.A("title", a.Title))}).Changed() {
 				sw.fl.set(sw.on)

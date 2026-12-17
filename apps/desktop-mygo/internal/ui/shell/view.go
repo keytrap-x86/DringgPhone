@@ -22,10 +22,10 @@ import (
 // left, registers the shortcuts, and builds, from top to bottom: title bar, band, the incoming banner, the content (the split
 // view: navigation, list, detail, with the call bar docked) and the dialogs.
 func (w *Window) View(c *ui.Context) {
-	env := w.themes.Apply(c)
+	w.ensureSnap()
+	env := w.themes.ApplyWith(c, w.snap.CompactMode)
 	kit.BeginProbes(c, w.probes)
 	loc := w.loc
-	w.ensureSnap()
 	w.drain()
 	width, height := c.Size()
 	w.winH = height
@@ -162,8 +162,9 @@ func (w *Window) moreRinging(c *ui.Context, env theme.Env, loc i18n.Localizer, s
 	if n == 0 {
 		return
 	}
+	sp := vm.Space(env)
 	text := uistr.Tn(loc, uistr.IncomingOthers, n)
-	ui.Row(c.Key("more-ringing")).AlignSelf(ui.Stretch).AlignItems(ui.Center).Padding(vm.GapSmall, vm.Pad).Background(env.P.CallRingingSoft).Children(func() {
+	ui.Row(c.Key("more-ringing")).AlignSelf(ui.Stretch).AlignItems(ui.Center).Padding(sp.GapSmall, sp.Pad).Background(env.P.CallRingingSoft).Children(func() {
 		if !button {
 			kit.Text(c, text, tokens.CallState).TextColor(env.P.CallRinging).Role(ui.RoleStatus)
 			return
@@ -254,9 +255,10 @@ func (w *Window) surfaceView(c *ui.Context, env theme.Env, loc i18n.Localizer, f
 		if len(rows) == 0 {
 			return
 		}
-		ui.Column(c.Key("surface-rows")).AlignItems(ui.Stretch).Padding(vm.Pad).Gap(vm.GapSmall).Children(func() {
+		sp := vm.Space(env)
+		ui.Column(c.Key("surface-rows")).AlignItems(ui.Stretch).Padding(sp.Pad).Gap(sp.GapSmall).Children(func() {
 			for _, r := range rows {
-				w.CallRow(c, env, f, r, RowOptions{Key: r.ID, Width: f.Width - 2*vm.Pad})
+				w.CallRow(c, env, f, r, RowOptions{Key: r.ID, Width: f.Width - 2*sp.Pad})
 			}
 		})
 	})
@@ -274,12 +276,13 @@ func (w *Window) surfaceTooTall(call domain.CallID, f Frame) bool {
 func (w *Window) surfaceShort(c *ui.Context, env theme.Env, loc i18n.Localizer, f Frame, b present.IncomingBannerPresentation, rows []present.CallRowPresentation) {
 	ui.Column(c.Key("surface-short")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		w.incomingCard(c, loc, b, kit.IncomingBanner, f.Width, formShort)
+		sp := vm.Space(env)
 		kit.ScrollArea(c, kit.ScrollProps{}, func() {
-			ui.Column(c.Key("short-body")).AlignItems(ui.Stretch).Padding(vm.Pad).Gap(vm.GapSmall).Children(func() {
+			ui.Column(c.Key("short-body")).AlignItems(ui.Stretch).Padding(sp.Pad).Gap(sp.GapSmall).Children(func() {
 				w.callerBlock(c, env, b, true, true)
 				w.moreRinging(c, env, loc, b.Call, false)
 				for _, r := range rows {
-					w.CallRow(c, env, f, r, RowOptions{Key: r.ID, Width: f.Width - 2*vm.Pad})
+					w.CallRow(c, env, f, r, RowOptions{Key: r.ID, Width: f.Width - 2*sp.Pad})
 				}
 			})
 		}).Grow(1).MinHeight(0)
@@ -373,7 +376,7 @@ func (w *Window) fullWidth(c *ui.Context, env theme.Env, loc i18n.Localizer, des
 		return false
 	}
 	w.mode = mode
-	nav, _, _ := kit.SplitWidths(width, mode)
+	nav, _, _ := kit.SplitWidthsCompact(width, mode, env.Compact)
 	l := kit.SplitLayout{Mode: mode, Width: width, NavWidth: nav, DetailWidth: width - nav}
 	w.layout = l
 	ui.Row(c.Key("full")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
@@ -400,7 +403,8 @@ func (w *Window) toneLine(c *ui.Context, env theme.Env, loc i18n.Localizer) {
 	}
 	if left := tokens.CopiedConfirmation - c.Now().Sub(w.toneAt); left > 0 {
 		c.After(left)
-		ui.Row(c.Key("tone-line")).AlignSelf(ui.Stretch).Justify(ui.Center).Padding(vm.GapSmall, vm.Pad).Background(env.P.Surface).Children(func() {
+		sp := vm.Space(env)
+		ui.Row(c.Key("tone-line")).AlignSelf(ui.Stretch).Justify(ui.Center).Padding(sp.GapSmall, sp.Pad).Background(env.P.Surface).Children(func() {
 			kit.Text(c, uistr.T(loc, uistr.ToneSent, i18n.A("tone", w.tone)), tokens.FieldHelp).TextColor(env.P.TextSecondary).Role(ui.RoleStatus)
 		})
 		return
@@ -419,7 +423,8 @@ func (w *Window) heldNoticeLine(c *ui.Context, env theme.Env, loc i18n.Localizer
 	}
 	if left := tokens.MoveNoticeDuration - c.Now().Sub(w.noticeAt); left > 0 {
 		c.After(left)
-		ui.Row(c.Key("held-notice")).AlignSelf(ui.Stretch).Justify(ui.Center).Padding(vm.GapSmall, vm.Pad).Background(env.P.CallRingingSoft).Children(func() {
+		sp := vm.Space(env)
+		ui.Row(c.Key("held-notice")).AlignSelf(ui.Stretch).Justify(ui.Center).Padding(sp.GapSmall, sp.Pad).Background(env.P.CallRingingSoft).Children(func() {
 			kit.Text(c, uistr.T(loc, uistr.MoveHeldCall), tokens.FieldHelp).TextColor(env.P.Text).Role(ui.RoleStatus).TextAlign(ui.Center)
 		})
 		return

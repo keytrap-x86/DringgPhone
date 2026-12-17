@@ -62,7 +62,8 @@ func (p *parkFields) problem() domain.ParkProblem {
 func (d *Dest) formMove(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *accountForm) {
 	p := &fm.park
 	problem := p.problem()
-	ui.Column(c.Key("move-group")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Role(ui.RoleGroup).Label(loc.H(i18n.MoveSettingsTitle)).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("move-group")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Role(ui.RoleGroup).Label(loc.H(i18n.MoveSettingsTitle)).Children(func() {
 		kit.Text(c, loc.H(i18n.MoveSettingsTitle), tokens.FieldLabel).Role(ui.RoleHeading).Level(2)
 		help(c, env, loc.H(i18n.MoveSettingsHelp))
 		codeBad := (p.codeTouched || fm.attempted) && (problem == domain.ParkTemplateMissing || problem == domain.ParkTemplateInvalid)
@@ -75,7 +76,11 @@ func (d *Dest) formMove(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *ac
 }
 
 func (d *Dest) parkField(c *ui.Context, env theme.Env, loc i18n.Localizer, id, label, hint string, value *string, placeholder string, bad bool, problem string, saving bool, touched *bool, fm *accountForm) {
-	ui.Column(c.Key(id)).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
+	fieldGap := tokens.DialFieldGap
+	if env.Compact {
+		fieldGap = tokens.CompactFormFieldGap
+	}
+	ui.Column(c.Key(id)).AlignItems(ui.Stretch).Gap(fieldGap).Children(func() {
 		kit.Text(c, label, tokens.FieldLabel)
 		in := kit.Input(c, kit.InputProps{Key: "in", Value: value, Placeholder: placeholder, AccessLabel: label, Invalid: bad, Disabled: saving,
 			NoSuggestions: true, MaxLength: 64})

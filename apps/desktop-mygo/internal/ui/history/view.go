@@ -104,8 +104,9 @@ func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 			d.header(c, env, loc, f, showControls, padX)
 			d.listFeedback(c, env, loc, f, padX)
 		}
+		sp := vm.Space(env)
 		if !(d.data.loaded && !isUnavailable && len(d.data.entries) > 0) {
-			head(vm.Pad)
+			head(sp.Pad)
 		}
 		switch {
 		case isUnavailable:
@@ -115,7 +116,7 @@ func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 			if engineRunning(f) {
 				msg = loc.T(i18n.Loading)
 			}
-			ui.Column(c.Key("loading")).Padding(vm.Pad).Children(func() {
+			ui.Column(c.Key("loading")).Padding(sp.Pad).Children(func() {
 				kit.Text(c, msg, tokens.FieldHelp).TextColor(env.P.TextSecondary).Role(ui.RoleStatus)
 			})
 		case len(d.data.entries) == 0:
@@ -136,8 +137,9 @@ func (d *Dest) List(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 
 // header is the title with the Clear button, the search field and the All / Missed filter.
 func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, controls bool, padX float32) {
-	ui.Column(c.Key("header")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(vm.Pad, padX, vm.GapSmall, padX).Children(func() {
-		ui.Row(c.Key("title")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("header")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Padding(sp.Pad, padX, sp.GapSmall, padX).Children(func() {
+		ui.Row(c.Key("title")).AlignItems(ui.Center).Gap(sp.GapSmall).Children(func() {
 			kit.Text(c, loc.T(i18n.TabHistory), tokens.PageTitle).Grow(1).MinWidth(0).SingleLine()
 			// Clear history is always on screen and disabled while there is nothing to clear (UI-162): a control that comes and
 			// goes with the data moves the title and tells the user nothing.
@@ -189,7 +191,8 @@ func (d *Dest) listFeedback(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 	if !hasErr && !(showHere && d.hasFeedback()) {
 		return
 	}
-	ui.Column(c.Key("feedback")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Padding(0, padX, vm.GapSmall, padX).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("feedback")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Padding(0, padX, sp.GapSmall, padX).Children(func() {
 		if hasErr {
 			kit.ErrorNotice(c, kit.NoticeProps{Key: "history-error", Severity: kit.NoticeError, Title: present.Sanitize(e.Title, 120), Message: present.Sanitize(e.Detail, 300),
 				OnDismiss: d.dismissError, DismissLabel: loc.T(i18n.Dismiss)})
@@ -235,7 +238,8 @@ func (d *Dest) rows(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 		entry   domain.HistoryEntry
 	}
 	hoverCurrent := false
-	ui.Column(c.Key("rows")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Padding(0, vm.Pad).
+	sp := vm.Space(env)
+	ui.Column(c.Key("rows")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Padding(0, sp.Pad).
 		ObserveInput(func(ev ui.InputEvent) {
 			if ev.Kind == ui.InputPointerUp && ev.Button == 0 && !ev.Canceled {
 				d.pointer = true
@@ -302,10 +306,15 @@ func (d *Dest) rowRow(r kit.RowListRow, env theme.Env, loc i18n.Localizer, f she
 	}
 	// the duration comes first: the line is cut at its end when the row is narrow, and the account address is what gives way
 	detail := join(p.DurationText.UnwrapOr(""), p.Note.UnwrapOr(""), p.AccountLabel.UnwrapOr(""))
+	sp := vm.Space(env)
+	rowPadX := tokens.RowPadX
+	if env.Compact {
+		rowPadX = tokens.CompactRowPadX
+	}
 	// the list draws its scroll bar over the right edge of the rows: the row keeps out of that gutter, so its call button is not under it
 	ui.Column(r.C.Key("group")).AlignItems(ui.Stretch).Padding(0, tokens.ScrollbarGutter, 0, 0).Children(func() {
 		if it.heading != "" {
-			kit.Text(r.C, it.heading, tokens.FieldLabel).TextColor(env.P.TextSecondary).SingleLine().Padding(vm.GapSmall, tokens.RowPadX, 0, tokens.RowPadX)
+			kit.Text(r.C, it.heading, tokens.FieldLabel).TextColor(env.P.TextSecondary).SingleLine().Padding(sp.GapSmall, rowPadX, 0, rowPadX)
 		}
 		hr := kit.HistoryRow(r.C, kit.HistoryRowProps{
 			Direction: kindOf(p.Kind), DirectionLabel: p.Label, Name: p.Title, Address: address, Detail: detail, Time: clock,
@@ -323,8 +332,9 @@ func (d *Dest) more(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Fr
 	if !d.data.canMore {
 		return
 	}
+	sp := vm.Space(env)
 	shown := tr(loc, strShownOf, i18n.A("shown", len(d.data.entries)), i18n.A("total", d.data.total))
-	ui.Column(c.Key("more")).AlignItems(ui.Center).Gap(tokens.CallGapTight).Padding(vm.GapSmall, vm.Pad, vm.Pad, vm.Pad).Children(func() {
+	ui.Column(c.Key("more")).AlignItems(ui.Center).Gap(tokens.CallGapTight).Padding(sp.GapSmall, sp.Pad, sp.Pad, sp.Pad).Children(func() {
 		if d.loadingMore {
 			kit.Text(c, tr(loc, strLoadingMore), tokens.FieldHelp).TextColor(env.P.TextSecondary).Role(ui.RoleStatus)
 			return
@@ -383,9 +393,10 @@ func (d *Dest) Detail(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 		}
 		return
 	}
+	sp := vm.Space(env)
 	kit.ScrollArea(c, kit.ScrollProps{}, func() {
-		w := min(f.Width, vm.CardMaxWidth+2*vm.Pad)
-		ui.Column(c.Key("detail")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(w).MaxWidth(f.Width).Padding(vm.Pad).Gap(vm.Gap).Children(func() {
+		w := min(f.Width, vm.CardMaxWidth+2*sp.Pad)
+		ui.Column(c.Key("detail")).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(w).MaxWidth(f.Width).Padding(sp.Pad).Gap(sp.Gap).Children(func() {
 			if f.Compact() {
 				if kit.Button(c, kit.ButtonProps{Key: "back", Label: loc.T(i18n.TabHistory), AccessLabel: tr(loc, strBack), Icon: kit.IconChevronLeft,
 					Variant: kit.VariantGhost, Size: kit.SizeSm}).AlignSelf(ui.Start).Clicked() {
@@ -408,7 +419,8 @@ func (d *Dest) detailHead(c *ui.Context, env theme.Env, loc i18n.Localizer, it i
 	if p.IsMissed {
 		wordCol = env.P.Danger
 	}
-	ui.Row(c.Key("head")).AlignItems(ui.Center).Gap(vm.Gap).Children(func() {
+	sp := vm.Space(env)
+	ui.Row(c.Key("head")).AlignItems(ui.Center).Gap(sp.Gap).Children(func() {
 		kit.Avatar(c, kit.AvatarProps{Key: "avatar", Name: p.Title, Size: tokens.AvatarLarge, Tone: kit.ToneAuto})
 		ui.Column(c.Key("who")).Grow(1).MinWidth(0).Gap(tokens.CallGapTight).Children(func() {
 			kit.Text(c, p.Title, tokens.CallerName).SingleLine().TextColor(env.P.Text)
@@ -430,10 +442,11 @@ func fact(c *ui.Context, env theme.Env, key, label string, value func()) {
 
 func (d *Dest) facts(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, it item) {
 	p := it.p
-	ui.Column(c.Key("facts")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("facts")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 		if addr, ok := p.CopyText.Get(); ok {
 			fact(c, env, "address", tr(loc, strDetailAddress), func() {
-				ui.Row(c.Key("address-row")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
+				ui.Row(c.Key("address-row")).AlignItems(ui.Center).Gap(sp.GapSmall).Children(func() {
 					kit.Text(c, addr, tokens.CallerNumber).TruncateMiddle().SingleLine().Grow(1).MinWidth(0).Selectable()
 					if kit.CopyButton(c, kit.CopyButtonProps{Key: "copy-address", Label: loc.Tr(i18n.CopyNumberOf, i18n.A("name", p.Title)), CopiedLabel: loc.T(i18n.NumberCopied)}) {
 						c.WriteClipboard(addr)
@@ -487,7 +500,7 @@ func (d *Dest) facts(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.F
 					if it.e.RecordingDurationMs > 0 {
 						kit.Text(c, present.FormatDuration(float64(it.e.RecordingDurationMs)/1000.0), tokens.Body).TextColor(env.P.Text)
 					}
-					ui.Row(c.Key("recording-actions")).Wrap().Gap(vm.GapSmall).Children(func() {
+					ui.Row(c.Key("recording-actions")).Wrap().Gap(sp.GapSmall).Children(func() {
 						if kit.Button(c, kit.ButtonProps{
 							Key:     "recording-play",
 							Label:   tr(loc, strRecordingPlay),
@@ -534,8 +547,9 @@ func (d *Dest) actions(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell
 	// the same button under the same focus, so a held key would delete call after call with no confirmation: a press counts once.
 	repeat := d.held
 	d.held = false
-	ui.Column(c.Key("actions")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
-		ui.Row(c.Key("buttons")).Wrap().Gap(vm.GapSmall).ObserveInput(func(ev ui.InputEvent) {
+	sp := vm.Space(env)
+	ui.Column(c.Key("actions")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
+		ui.Row(c.Key("buttons")).Wrap().Gap(sp.GapSmall).ObserveInput(func(ev ui.InputEvent) {
 			if ev.Kind == ui.InputKeyDown && ev.Repeat && (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) {
 				d.held = true
 			}

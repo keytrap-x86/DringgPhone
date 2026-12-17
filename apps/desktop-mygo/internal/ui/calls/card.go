@@ -25,9 +25,10 @@ func (d *Dest) cardBlock(c *ui.Context, env theme.Env, loc i18n.Localizer, f she
 	// an open transfer panel takes the place of the card, whatever else is going on (the panel is the call surface while it is open,
 	// as Rust's sheet replaces the content area): a panel the user opened never disappears under a consultation panel, it says why
 	// Transfer is disabled instead (UI-146) and Cancel brings the rest back
+	sp := vm.Space(env)
 	if t := d.transfer; t != nil {
 		if tc, in := s.Calls[t.call]; in {
-			ui.Column(c.Key("transfer-block")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+			ui.Column(c.Key("transfer-block")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 				d.callSummary(c, env, loc, f, tc, false)
 				d.transferView(c, env, loc, f, width)
 			})
@@ -36,7 +37,7 @@ func (d *Dest) cardBlock(c *ui.Context, env theme.Env, loc i18n.Localizer, f she
 	}
 	if m := d.move; m != nil {
 		if mc, in := s.Calls[m.call]; in {
-			ui.Column(c.Key("move-block")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+			ui.Column(c.Key("move-block")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 				d.callSummary(c, env, loc, f, mc, false)
 				d.moveView(c, env, loc, f, width)
 			})
@@ -110,14 +111,19 @@ func (d *Dest) callCard(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 	if call.IsRecording() && call.RecordingPath != "" {
 		p.RecordingTooltip = uistr.T(loc, uistr.SavingWavTo, i18n.A("path", displayRecordingPath(call.RecordingPath)))
 	}
-	col := ui.Column(c.Key("card")).AlignItems(ui.Stretch).Gap(vm.GapSmall)
+	sp := vm.Space(env)
+	col := ui.Column(c.Key("card")).AlignItems(ui.Stretch).Gap(sp.GapSmall)
 	if h := col.Bounds().H; h > 0 {
 		if f.Compact() {
 			d.need = cardNeed{call: call.ID, width: width, sig: needSig(f, call), h: h}
 		} else {
 			fullH := h
 			if p.NoHangUp {
-				fullH += tokens.ControlHeightLg + tokens.CallActionGap
+				actGap := tokens.CallActionGap
+				if env.Compact {
+					actGap = tokens.CompactCallActionGap
+				}
+				fullH += tokens.ControlHeightLg + actGap
 			}
 			d.detailNeed = cardNeed{call: call.ID, width: width, sig: needSig(f, call), h: fullH}
 		}
@@ -172,7 +178,8 @@ func (d *Dest) toggleKeypad(id domain.CallID) {
 // top, so the call can be ended however short the window is, then the keypad and the button that closes it.
 func (d *Dest) keypadScreen(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, call domain.CallInfo, width float32) {
 	name := present.Sanitize(present.RemotePartyName(loc, call.RemoteURI), present.RemoteNameLimit)
-	ui.Column(c.Key("keypad-screen")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("keypad-screen")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 		d.callSummary(c, env, loc, f, call, true)
 		d.keypadView(c, env, loc, f, call, width)
 		on := true
@@ -259,7 +266,8 @@ func (d *Dest) consultPanel(c *ui.Context, env theme.Env, loc i18n.Localizer, f 
 	if live && !call.IsEnded() {
 		p.Controls = func() { d.consultControls(c, loc, call, other) }
 	}
-	ui.Column(c.Key("consult-block")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("consult-block")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
 		res := kit.ConsultPanel(c, p)
 		kit.Text(c, hint, tokens.FieldHelp).TextColor(env.P.TextSecondary)
 		switch {

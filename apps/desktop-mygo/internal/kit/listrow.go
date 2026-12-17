@@ -73,6 +73,9 @@ func ListRow(c *ui.Context, p ListRowProps) ui.Element {
 	}
 	narrow := ListRowNarrow(w)
 	padY, gap := tokens.ListRowPaddingY, tokens.ListRowGap
+	if env.Compact {
+		padY, gap = tokens.CompactListRowPaddingY, tokens.CompactListRowGap
+	}
 	if p.PaddingY > 0 {
 		padY = p.PaddingY
 	}

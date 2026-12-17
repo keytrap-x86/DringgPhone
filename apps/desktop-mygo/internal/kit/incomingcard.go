@@ -179,12 +179,16 @@ func IncomingCallCard(c *ui.Context, p IncomingCallProps) IncomingCallResult {
 	var fr incomingFrame
 	switch p.Variant {
 	case IncomingBanner:
+		bannerH := tokens.IncomingBannerHeight
+		if env.Compact {
+			bannerH = tokens.CompactIncomingBannerHeight
+		}
 		root = root.Row().AlignItems(ui.Center).Padding(0).
 			Background(env.P.CallRingingSoft)
 		if textScale(c) > 1 {
-			root = root.MinHeight(tokens.IncomingBannerHeight)
+			root = root.MinHeight(bannerH)
 		} else {
-			root = root.Height(tokens.IncomingBannerHeight)
+			root = root.Height(bannerH)
 		}
 	case IncomingPopup:
 		root = root.Height(tokens.IncomingPopupHeight).MaxWidth(tokens.IncomingPopupWidth).Padding(0)
@@ -305,11 +309,15 @@ func bandLabel(c *ui.Context, env theme.Env, p *IncomingCallProps, style tokens.
 }
 
 func incomingSurface(c *ui.Context, env theme.Env, p *IncomingCallProps, st *incomingState, fr *incomingFrame, w float32, now time.Time) {
-	ui.Row(c.Key("band")).Justify(ui.Center).AlignItems(ui.Center).Gap(tokens.CallGapMid).Padding(tokens.IncomingBandPadY, tokens.IncomingPad).
+	pad, gap, bandPadY, extraY := tokens.IncomingPad, tokens.IncomingGap, tokens.IncomingBandPadY, tokens.IncomingSurfaceExtraY
+	if env.Compact {
+		pad, gap, bandPadY, extraY = tokens.CompactIncomingPad, tokens.CompactIncomingGap, tokens.CompactIncomingBandPadY, tokens.CompactIncomingSurfaceExtraY
+	}
+	ui.Row(c.Key("band")).Justify(ui.Center).AlignItems(ui.Center).Gap(tokens.CallGapMid).Padding(bandPadY, pad).
 		Background(env.P.CallRingingSoft).TextColor(env.P.CallRinging).Children(func() {
 		bandLabel(c, env, p, tokens.IncomingSurfaceLabel, tokens.IncomingBandIconSurface)
 	})
-	ui.Column(c.Key("body")).AlignItems(ui.Center).Padding(tokens.IncomingPad+tokens.IncomingSurfaceExtraY, tokens.IncomingPad).Gap(tokens.IncomingGap).Children(func() {
+	ui.Column(c.Key("body")).AlignItems(ui.Center).Padding(pad+extraY, pad).Gap(gap).Children(func() {
 		ringingAvatar(c, env, p.Name, tokens.IncomingSurfaceAvatar)
 		Text(c, p.Name, tokens.CallerNameRoomy).TextAlign(ui.Center).MaxLines(2).AlignSelf(ui.Stretch).MinWidth(0).Margin(tokens.CallGapNormal, 0, 0, 0).Role(ui.RoleHeading).Level(1)
 		if p.Address != "" {
@@ -320,7 +328,7 @@ func incomingSurface(c *ui.Context, env theme.Env, p *IncomingCallProps, st *inc
 			Text(c, p.Account, tokens.CallCaption).TextColor(env.P.TextSecondary).MaxLines(2).TextAlign(ui.Center).AlignSelf(ui.Stretch).MinWidth(0)
 		}
 		stacked := w < tokens.IncomingStackWidth
-		btns := ui.Row(c.Key("buttons")).AlignSelf(ui.Stretch).Gap(tokens.CallActionGap).Margin(tokens.IncomingGap, 0, 0, 0)
+		btns := ui.Row(c.Key("buttons")).AlignSelf(ui.Stretch).Gap(tokens.CallActionGap).Margin(gap, 0, 0, 0)
 		if stacked {
 			btns = btns.Column()
 		}
@@ -365,8 +373,12 @@ func bannerPlan(c *ui.Context, p *IncomingCallProps, w float32) (labelled bool, 
 	}
 	labelledW := btn(p.AnswerLabel) + btn(p.DeclineLabel) + tokens.CallActionGap
 	iconW := 2*tokens.IconButtonLg + tokens.CallActionGap
+	pad, gap := tokens.IncomingPad, tokens.IncomingGap
+	if theme.Of(c).Compact {
+		pad, gap = tokens.CompactIncomingPad, tokens.CompactIncomingGap
+	}
 	fixed := func(av float32) float32 {
-		return 2*tokens.IncomingBorderWidth + 2*tokens.IncomingPad + av + 2*tokens.IncomingGap
+		return 2*tokens.IncomingBorderWidth + 2*pad + av + 2*gap
 	}
 	addr := measureLine(c, p.Address, tokens.CallerNumber)
 	switch kind, keep, _ := splitAddress(p.Address); kind {
@@ -478,7 +490,11 @@ func incomingBanner(c *ui.Context, env theme.Env, p *IncomingCallProps, st *inco
 	if textScale(c) > 1 {
 		padY = tokens.CallGapSmall
 	}
-	ui.Row(c.Key("inner")).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Padding(padY, tokens.IncomingPad).Gap(tokens.IncomingGap).Children(func() {
+	pad, gap := tokens.IncomingPad, tokens.IncomingGap
+	if env.Compact {
+		pad, gap = tokens.CompactIncomingPad, tokens.CompactIncomingGap
+	}
+	ui.Row(c.Key("inner")).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Padding(padY, pad).Gap(gap).Children(func() {
 		incomingBannerBody(c, env, p, st, fr, w, now)
 	})
 }

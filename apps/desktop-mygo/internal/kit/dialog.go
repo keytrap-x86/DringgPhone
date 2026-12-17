@@ -444,6 +444,9 @@ func dialogHeading(c *ui.Context, env theme.Env, p DialogProps, compact bool) (c
 			bottom = tokens.DialogCompactPadding
 		}
 	}
+	if env.Compact {
+		side, top, bottom = tokens.CompactDialogPad, tokens.CompactDialogPad, tokens.CompactDialogHeadingBottom
+	}
 	style := tokens.DialogTitleLarge
 	if p.TitleStyle != nil {
 		style = *p.TitleStyle
@@ -506,6 +509,9 @@ func dialogBody(c *ui.Context, env theme.Env, p DialogProps, compact bool, box D
 	if compact {
 		side, vert = tokens.DialogCompactPadding, tokens.DialogCompactPadding
 	}
+	if env.Compact {
+		side, vert = tokens.CompactDialogPad, tokens.CompactDialogPad
+	}
 	if p.BodyBleed {
 		side, vert = 0, 0
 	}
@@ -550,8 +556,12 @@ func dialogActions(c *ui.Context, p DialogProps) {
 	if p.Actions == nil {
 		return
 	}
-	ui.Column(c.Key("dialog-actions")).AlignItems(ui.Stretch).Gap(tokens.DialogActionsGap).
-		Margin(tokens.DialogActionsTop, 0, 0, 0).Children(p.Actions)
+	gap, top := tokens.DialogActionsGap, tokens.DialogActionsTop
+	if theme.Of(c).Compact {
+		gap, top = tokens.CompactDialogActionsGap, tokens.CompactDialogActionsTop
+	}
+	ui.Column(c.Key("dialog-actions")).AlignItems(ui.Stretch).Gap(gap).
+		Margin(top, 0, 0, 0).Children(p.Actions)
 }
 
 // dialogFooter builds .dialog-footer: note on the left, buttons on the right.
@@ -567,6 +577,9 @@ func dialogFooter(c *ui.Context, env theme.Env, p DialogProps, compact bool) {
 	if compact {
 		side, vert = tokens.DialogCompactPadding, tokens.DialogFooterCompactY
 		noteMax = tokens.DialogFooterNoteMaxCompact
+	}
+	if env.Compact {
+		side, vert = tokens.CompactDialogPad, tokens.CompactDialogFooterY
 	}
 	ui.Row(c).Shrink(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(tokens.DialogFooterGap).
 		Padding(vert, side).Background(env.P.SurfaceMuted).BorderWidth(tokens.BorderWidth, 0, 0, 0).BorderColor(env.P.Border).Children(func() {
@@ -585,7 +598,11 @@ func dialogFooter(c *ui.Context, env theme.Env, p DialogProps, compact bool) {
 // description 13 / 1.6, the close button absolute in the corner. It reports a
 // press on the close button.
 func smallDialogBody(c *ui.Context, env theme.Env, p DialogProps, panel ui.Element) (closed bool) {
-	panel.Column().Padding(tokens.DialogSmallPadding).Children(func() {
+	pad := tokens.DialogSmallPadding
+	if env.Compact {
+		pad = tokens.CompactDialogPad
+	}
+	panel.Column().Padding(pad).Children(func() {
 		sc := ui.Scroll(c.Key("dialog-body")).Shrink(1).MinHeight(0)
 		sc.Children(func() {
 			ui.Column(c).Children(func() {

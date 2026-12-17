@@ -58,6 +58,10 @@ const (
 	// kSavingThen is the line that says a move waits for the save ("Saving… then History"); kCancelMove names its Cancel.
 	kSavingThen
 	kCancelMove
+	// The Compact mode section of the General pane (general.go).
+	kCompactMode
+	kCompactModeToggle
+	kCompactModeNote
 	// The Voice visualizer section of the General pane (general.go): its title, the four choices and the line that says what it shows.
 	kVoiceViz
 	kVoiceBlob
@@ -152,6 +156,10 @@ var table = map[key]uistr.Entry{
 	kDevices:           {En: "Audio devices", Fr: "Périphériques audio"},
 	kSavingThen:        {En: "Saving… then {destination}", Fr: "Enregistrement… puis {destination}"},
 	kCancelMove:        {En: "Cancel the move to {destination}", Fr: "Annuler le passage à {destination}"},
+
+	kCompactMode:       {En: "Compact mode", Fr: "Mode compact"},
+	kCompactModeToggle: {En: "Use compact spacing", Fr: "Utiliser un affichage compact"},
+	kCompactModeNote:   {En: "Tightens padding and gaps across screens while keeping controls comfortable to use.", Fr: "Resserre les marges et les espacements sur tous les écrans tout en gardant les commandes confortables."},
 
 	kVoiceViz:     {En: "Voice visualizer", Fr: "Visualiseur de voix"},
 	kVoiceBlob:    {En: "Living blob", Fr: "Blob vivant"},

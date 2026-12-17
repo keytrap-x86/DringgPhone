@@ -194,8 +194,9 @@ func (d *Dest) formPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 	if cur.EditingID.IsSome() {
 		title = loc.T(i18n.EditAccount)
 	}
+	sp := vm.Space(env)
 	d.scroll(c, f, "form-scroll", func(inner float32) {
-		ui.Column(c.Key(formKey{fm.gen})).AlignItems(ui.Stretch).Gap(vm.Gap).Role(ui.RoleGroup).Label(title).Children(func() {
+		ui.Column(c.Key(formKey{fm.gen})).AlignItems(ui.Stretch).Gap(sp.Gap).Role(ui.RoleGroup).Label(title).Children(func() {
 			kit.Text(c, title, tokens.PageTitle).SingleLine().Role(ui.RoleHeading).Level(1)
 			d.formActions(c, env, loc, f, fm, cur)
 			if e, ok := fm.err.Get(); ok {
@@ -210,8 +211,9 @@ func (d *Dest) formPane(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 
 // formActions are Cancel and Save, at the top so that Save never scrolls away; the reason Save is disabled sits under them.
 func (d *Dest) formActions(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, fm *accountForm, cur present.AccountForm) {
-	ui.Column(c.Key("actions")).AlignItems(ui.Stretch).Gap(vm.GapSmall).Children(func() {
-		ui.Row(c.Key("buttons")).AlignItems(ui.Center).Wrap().Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("actions")).AlignItems(ui.Stretch).Gap(sp.GapSmall).Children(func() {
+		ui.Row(c.Key("buttons")).AlignItems(ui.Center).Wrap().Gap(sp.GapSmall).Children(func() {
 			if kit.Button(c, kit.ButtonProps{Key: "cancel", Label: loc.T(i18n.Cancel), Variant: kit.VariantOutline, Disabled: fm.saving}).Clicked() {
 				d.closeForm(true)
 			}
@@ -233,7 +235,7 @@ func (d *Dest) formActions(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 		case fm.saving:
 			// a move waits for the save: say so, and let the user take it back
 			if name, ok := d.svc.PendingMove(); ok && d.acc.pending != nil {
-				ui.Row(c.Key("move-waits")).AlignItems(ui.Center).Wrap().Gap(vm.GapSmall).Children(func() {
+				ui.Row(c.Key("move-waits")).AlignItems(ui.Center).Wrap().Gap(sp.GapSmall).Children(func() {
 					status(c, env, tr(loc, kSavingThen, i18n.A("destination", name)))
 					if kit.Button(c, kit.ButtonProps{Key: "move-cancel", Label: loc.T(i18n.Cancel), AccessLabel: tr(loc, kCancelMove, i18n.A("destination", name)),
 						Variant: kit.VariantGhost, Size: kit.SizeSm}).Clicked() {
@@ -335,8 +337,13 @@ func (d *Dest) formTransport(c *ui.Context, env theme.Env, loc i18n.Localizer, f
 	for i, t := range all {
 		opts[i] = kit.SegmentedOption{Label: t.Label(), Disabled: !cur.IsTransportSelectable(t) || fm.saving}
 	}
+	sp := vm.Space(env)
+	fieldGap := tokens.DialFieldGap
+	if env.Compact {
+		fieldGap = tokens.CompactFormFieldGap
+	}
 	problem, bad := fm.shown(cur, loc, present.FieldTransport)
-	ui.Column(c.Key("transport")).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
+	ui.Column(c.Key("transport")).AlignItems(ui.Stretch).Gap(fieldGap).Children(func() {
 		kit.Text(c, loc.T(i18n.Transport), tokens.FieldLabel)
 		if kit.Segmented(c, kit.SegmentedProps{Key: "transport", Options: opts, Selected: &fm.transportSel, AccessLabel: loc.T(i18n.Transport), Fill: true}).Changed {
 			fm.base.Transport = all[fm.transportSel]
@@ -348,7 +355,7 @@ func (d *Dest) formTransport(c *ui.Context, env theme.Env, loc i18n.Localizer, f
 		if !sec.IsEncrypted {
 			col, icon = env.P.Warning, kit.IconTriangleAlert
 		}
-		ui.Row(c.Key("security")).AlignItems(ui.Start).Gap(vm.GapSmall).Role(ui.RoleStatus).Label(sec.Text).Children(func() {
+		ui.Row(c.Key("security")).AlignItems(ui.Start).Gap(sp.GapSmall).Role(ui.RoleStatus).Label(sec.Text).Children(func() {
 			ui.Icon(c, icon).FontSize(tokens.ListRowIconSize).Shrink(0).TextColor(col)
 			kit.Text(c, sec.Text, tokens.FieldHelp).TextColor(col).Grow(1).MinWidth(0)
 		})
@@ -370,8 +377,12 @@ func (d *Dest) formSRTP(c *ui.Context, env theme.Env, loc i18n.Localizer, fm *ac
 			opts[i].Probe = "srtp-mandatory"
 		}
 	}
+	fieldGap := tokens.DialFieldGap
+	if env.Compact {
+		fieldGap = tokens.CompactFormFieldGap
+	}
 	problem, bad := fm.shown(cur, loc, present.FieldSrtp)
-	ui.Column(c.Key("srtp")).AlignItems(ui.Stretch).Gap(tokens.DialFieldGap).Children(func() {
+	ui.Column(c.Key("srtp")).AlignItems(ui.Stretch).Gap(fieldGap).Children(func() {
 		kit.Text(c, loc.T(i18n.MediaEncryptionSrtp), tokens.FieldLabel)
 		if kit.Segmented(c, kit.SegmentedProps{Key: "srtp", Options: opts, Selected: &fm.srtpSel, AccessLabel: loc.T(i18n.MediaEncryptionSrtp), Fill: true, Wrap: true}).Changed {
 			fm.base.Srtp = all[fm.srtpSel]
@@ -402,8 +413,9 @@ func (d *Dest) formAdvancedSIP(c *ui.Context, env theme.Env, loc i18n.Localizer,
 	if fm.hasAnyProblem(cur, loc, present.FieldTransport, present.FieldSrtp, present.FieldAuthUsername, present.FieldOutboundProxy, present.FieldExpiry) {
 		fm.advancedOpen = true
 	}
+	sp := vm.Space(env)
 	kit.Disclosure(c, kit.DisclosureProps{Key: "advanced-sip", Probe: "form-advanced-sip", Label: tr(loc, kAdvanced), Summary: tr(loc, kAdvancedSummary), Open: &fm.advancedOpen, Style: tokens.FieldLabel, Color: env.P.Text, Body: func() {
-		ui.Column(c.Key("advanced-sip-fields")).AlignItems(ui.Stretch).Gap(vm.Gap).Padding(vm.GapSmall, 0, 0, 0).Children(func() {
+		ui.Column(c.Key("advanced-sip-fields")).AlignItems(ui.Stretch).Gap(sp.Gap).Padding(sp.GapSmall, 0, 0, 0).Children(func() {
 			d.formTransport(c, env, loc, fm, cur)
 			d.formSRTP(c, env, loc, fm, cur)
 			d.field(c, env, loc, fm, cur, "auth", loc.T(i18n.AuthenticationName), false, &fm.auth, loc.T(i18n.OptionalDefaultsToUserName), present.FieldAuthUsername, inputOpts{})
@@ -417,8 +429,9 @@ func (d *Dest) formPBXHandoff(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 	if fm.park.problem() != domain.ParkOK || fm.pickup.problem() != domain.PickupOK {
 		fm.pbxOpen = true
 	}
+	sp := vm.Space(env)
 	kit.Disclosure(c, kit.DisclosureProps{Key: "pbx-handoff", Probe: "form-pbx-handoff", Label: tr(loc, kPbxHandoff), Summary: tr(loc, kPbxHandoffSummary), Open: &fm.pbxOpen, Style: tokens.FieldLabel, Color: env.P.Text, Body: func() {
-		ui.Column(c.Key("pbx-handoff-fields")).AlignItems(ui.Stretch).Gap(vm.Gap).Padding(vm.GapSmall, 0, 0, 0).Children(func() {
+		ui.Column(c.Key("pbx-handoff-fields")).AlignItems(ui.Stretch).Gap(sp.Gap).Padding(sp.GapSmall, 0, 0, 0).Children(func() {
 			d.formMove(c, env, loc, fm)
 			d.formPickup(c, env, loc, fm)
 		})

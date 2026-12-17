@@ -206,6 +206,13 @@ func (c *FullCore) SetAutoRecord(on bool, done func()) {
 	c.slow(func(e *app.Env) func() { e.Prefs.SetAutoRecord(on); return done })
 }
 
+// SetCompactMode saves the compact-mode preference.
+func (c *FullCore) SetCompactMode(on bool, done func()) {
+	c.logf("compact-mode %t", on)
+	c.Fake.SetCompactMode(on)
+	c.slow(func(e *app.Env) func() { e.Prefs.SetCompactMode(on); return done })
+}
+
 // SetRecordingFolder saves the custom recordings directory preference.
 func (c *FullCore) SetRecordingFolder(dir string, done func()) {
 	c.logf("recording-folder %s", dir)

@@ -2,7 +2,7 @@
   "name": "DringgPhone",
   "slug": "dringgphone",
   "identifier": "org.dringg.phone.mygo.dev",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "icon": "resources/icon.png",
   "out": "build/out",
   "macos": {

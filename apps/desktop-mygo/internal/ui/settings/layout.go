@@ -39,17 +39,22 @@ func (d *Dest) paneList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 	} else if i := slices.Index(panes, d.pane); d.panes.Selected() != i {
 		d.panes.Choose(i)
 	}
+	sp := vm.Space(env)
+	rowH, rowGap, padY, padX := tokens.RowHeight, tokens.RowGap, tokens.RowPadY, tokens.RowPadX
+	if env.Compact {
+		rowH, rowGap, padY, padX = tokens.CompactPaneRowHeight, tokens.CompactRowGap, tokens.CompactRowPadY, tokens.CompactRowPadX
+	}
 	ui.Column(c.Key("panes")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		kit.Text(c, loc.T(i18n.Settings), tokens.PageTitle).Margin(vm.Pad, vm.Pad, vm.GapSmall, vm.Pad).SingleLine().Role(ui.RoleHeading).Level(1)
-		ui.Column(c.Key("rows")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Padding(0, vm.GapSmall).Children(func() {
+		kit.Text(c, loc.T(i18n.Settings), tokens.PageTitle).Margin(sp.Pad, sp.Pad, sp.GapSmall, sp.Pad).SingleLine().Role(ui.RoleHeading).Level(1)
+		ui.Column(c.Key("rows")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Padding(0, sp.GapSmall).Children(func() {
 			res := kit.RowList(c, kit.RowListProps{
 				State: &d.panes, Count: len(panes), ListLabel: tr(loc, kSections),
 				Key:   func(i int) any { return panes[i] },
 				Label: func(i int) string { return panes[i].Title(loc) },
 				Row: func(r kit.RowListRow) {
 					p := panes[r.Index]
-					row := ui.Row(r.C.Key(p)).AlignSelf(ui.Stretch).MinHeight(tokens.RowHeight).AlignItems(ui.Center).Gap(tokens.RowGap).
-						Padding(tokens.RowPadY, tokens.RowPadX).Radius(tokens.Radius)
+					row := ui.Row(r.C.Key(p)).AlignSelf(ui.Stretch).MinHeight(rowH).AlignItems(ui.Center).Gap(rowGap).
+						Padding(padY, padX).Radius(tokens.Radius)
 					if p == present.SettingsPaneAccounts {
 						// This is the specific list row's content: native pointer input bubbles to the list's actionable row.
 						row = kit.Probe(c, "settings-accounts", row)
@@ -90,10 +95,11 @@ func (d *Dest) paneList(c *ui.Context, env theme.Env, loc i18n.Localizer, f shel
 
 // scroll is the scrolling, padded column of a pane, centred at the card width.
 func (d *Dest) scroll(c *ui.Context, f shell.Frame, key string, body func(inner float32)) {
-	width := min(f.Width, vm.CardMaxWidth+2*vm.Pad)
+	sp := vm.Space(theme.Of(c))
+	width := min(f.Width, vm.CardMaxWidth+2*sp.Pad)
 	kit.ScrollArea(c, kit.ScrollProps{}, func() {
-		ui.Column(c.Key(key)).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(width).MaxWidth(f.Width).Padding(vm.Pad).Gap(vm.Gap).Children(func() {
-			body(width - 2*vm.Pad)
+		ui.Column(c.Key(key)).AlignItems(ui.Stretch).AlignSelf(ui.Center).Width(width).MaxWidth(f.Width).Padding(sp.Pad).Gap(sp.Gap).Children(func() {
+			body(width - 2*sp.Pad)
 		})
 	}).Grow(1).MinHeight(0)
 }
@@ -111,8 +117,9 @@ func (d *Dest) header(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.
 
 // section is a titled card of settings.
 func section(c *ui.Context, key, title string, body func()) {
+	sp := vm.Space(theme.Of(c))
 	kit.Card(c, kit.CardProps{Variant: kit.CardFlush, Label: title, Key: key}, func() {
-		ui.Column(c.Key("in")).AlignItems(ui.Stretch).Padding(vm.Pad).Gap(vm.Gap).Children(func() {
+		ui.Column(c.Key("in")).AlignItems(ui.Stretch).Padding(sp.Pad).Gap(sp.Gap).Children(func() {
 			if title != "" {
 				kit.Text(c, title, tokens.CardTitle).Role(ui.RoleHeading).Level(2)
 			}
@@ -138,7 +145,8 @@ func failure(c *ui.Context, env theme.Env, s string) ui.Element {
 
 // toggleRow is a label with a switch; it reports a change. The switch is named by the label.
 func toggleRow(c *ui.Context, key, label string, on *bool, disabled bool) (changed bool) {
-	ui.Row(c.Key(key)).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(theme.Of(c))
+	ui.Row(c.Key(key)).AlignItems(ui.Center).Gap(sp.GapSmall).Children(func() {
 		kit.Text(c, label, tokens.Body).Grow(1).MinWidth(0)
 		changed = kit.Toggle(c, kit.ToggleProps{Key: "t", On: on, AccessLabel: label, Disabled: disabled}).Changed()
 	})

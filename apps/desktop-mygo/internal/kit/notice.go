@@ -85,9 +85,13 @@ func ErrorNotice(c *ui.Context, p NoticeProps) ui.Element {
 	outer := ui.Scroll(cc).ScrollbarStyle(ScrollbarStyleOf(env)).MaxHeight(maxH).Shrink(0).
 		Background(look.Background).Border(tokens.BorderWidth, look.Border).Radius(tokens.Radius).
 		TextColor(look.Foreground).Role(role).Label(label)
+	padY, padX, gap := tokens.NoticePaddingY, tokens.NoticePaddingX, tokens.NoticeGap
+	if env.Compact {
+		padY, padX, gap = tokens.CompactNoticePaddingY, tokens.CompactNoticePaddingX, tokens.CompactNoticeGap
+	}
 	return outer.Children(func() {
-		ui.Row(c).AlignItems(ui.Start).Gap(tokens.NoticeGap).
-			Padding(tokens.NoticePaddingY, tokens.NoticePaddingX).Children(func() {
+		ui.Row(c).AlignItems(ui.Start).Gap(gap).
+			Padding(padY, padX).Children(func() {
 			ui.Icon(c, icon).FontSize(tokens.NoticeIconSize).Shrink(0).TextColor(look.Foreground).
 				Margin(tokens.NoticeIconOffset, 0, 0, 0)
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {

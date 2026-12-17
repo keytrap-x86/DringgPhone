@@ -63,7 +63,11 @@ func (d *Dest) short(f shell.Frame) bool {
 		return false
 	}
 	n := d.need
-	inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad) - 2*vm.Pad
+	pad := vm.Pad
+	if f.Snap.CompactMode {
+		pad = tokens.CompactPad
+	}
+	inner := min(f.Width, vm.CardMaxWidth+2*pad) - 2*pad
 	return n.h > 0 && n.call == call.ID && n.width == inner && n.sig == needSig(f, call) && n.h+cardChrome > f.Height+1
 }
 
@@ -77,6 +81,9 @@ func needSig(f shell.Frame, call domain.CallInfo) (sig uint8) {
 	}
 	if call.IsRecording() {
 		sig |= 4
+	}
+	if f.Snap.CompactMode {
+		sig |= 8
 	}
 	return sig
 }
@@ -151,13 +158,17 @@ func (d *Dest) detailPinned(f shell.Frame) (domain.CallInfo, bool) {
 		return call, true
 	}
 	n := d.detailNeed
-	inner := min(f.Width, vm.CardMaxWidth+2*vm.Pad) - 2*vm.Pad
+	pad := vm.Pad
+	if f.Snap.CompactMode {
+		pad = tokens.CompactPad
+	}
+	inner := min(f.Width, vm.CardMaxWidth+2*pad) - 2*pad
 	if n.h > 0 && n.call == call.ID && n.width == inner && n.sig == needSig(f, call) {
 		limit := f.Height + 1
 		if d.detailPin {
 			limit = f.Height - detailPinHysteresis
 		}
-		if n.h+2*vm.Pad > limit {
+		if n.h+2*pad > limit {
 			return call, true
 		}
 	}
@@ -165,11 +176,12 @@ func (d *Dest) detailPinned(f shell.Frame) (domain.CallInfo, bool) {
 }
 
 // detailFooter draws the guarded Hang up button pinned under the medium/wide detail scroll area.
-func (d *Dest) detailFooter(c *ui.Context, loc i18n.Localizer, f shell.Frame, call domain.CallInfo, cardW float32) {
+func (d *Dest) detailFooter(c *ui.Context, env theme.Env, loc i18n.Localizer, f shell.Frame, call domain.CallInfo, cardW float32) {
 	card := d.cardProps(loc, f, call)
 	hu := card.Props.HangUp
+	sp := vm.Space(env)
 	ui.Column(c.Key("detail-hangup-footer")).AlignSelf(ui.Center).Width(cardW).MaxWidth(f.Width).
-		AlignItems(ui.Stretch).Shrink(0).Padding(vm.GapSmall, vm.Pad, vm.Pad, vm.Pad).Children(func() {
+		AlignItems(ui.Stretch).Shrink(0).Padding(sp.GapSmall, sp.Pad, sp.Pad, sp.Pad).Children(func() {
 		res := kit.HangUpButton(c, kit.HangUpProps{
 			Key: "detail-hangup", Probe: hangUpProbe(call.ID),
 			Label: hu.Label, AccessLabel: hu.AccessLabel, Hint: hu.Hint,
@@ -232,7 +244,8 @@ func (d *Dest) compactSurface(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 	if f.Height < 440 {
 		avatar = tokens.AvatarMedium
 	}
-	ui.Column(c.Key("compact-card")).AlignItems(ui.Center).Gap(vm.GapSmall).Children(func() {
+	sp := vm.Space(env)
+	ui.Column(c.Key("compact-card")).AlignItems(ui.Center).Gap(sp.GapSmall).Children(func() {
 		if f.Snap.Unverified[call.ID] {
 			kit.Alert(c, kit.AlertProps{Key: "unverified", Variant: kit.AlertWarning, Icon: kit.IconTriangleAlert,
 				Title: uistr.T(loc, uistr.UnverifiedTitle), Description: uistr.T(loc, uistr.UnverifiedDetail)})
@@ -312,10 +325,14 @@ func (d *Dest) compactActions(c *ui.Context, env theme.Env, loc i18n.Localizer, 
 		}
 	}
 	reason := ""
-	ui.Column(c.Key("actions")).AlignSelf(ui.Stretch).Gap(tokens.CallActionGap).Children(func() {
+	actGap := tokens.CallActionGap
+	if env.Compact {
+		actGap = tokens.CompactCallActionGap
+	}
+	ui.Column(c.Key("actions")).AlignSelf(ui.Stretch).Gap(actGap).Children(func() {
 		for from, r := 0, 0; from < len(idx); from, r = from+2, r+1 {
 			to := min(from+2, len(idx))
-			ui.Row(c.Key(r)).AlignSelf(ui.Stretch).Gap(tokens.CallActionGap).Children(func() {
+			ui.Row(c.Key(r)).AlignSelf(ui.Stretch).Gap(actGap).Children(func() {
 				for _, i := range idx[from:to] {
 					a := card.Props.Actions[i]
 					on := a.On
@@ -401,7 +418,8 @@ func (d *Dest) callSummary(c *ui.Context, env theme.Env, loc i18n.Localizer, f s
 	if dur != "" {
 		line += " · " + dur
 	}
-	ui.Row(c.Key("summary")).AlignSelf(ui.Stretch).AlignItems(ui.Center).Gap(vm.GapSmall).Role(ui.RoleGroup).Label(vm.CallTitle(loc, name, status.Text)).Children(func() {
+	sp := vm.Space(env)
+	ui.Row(c.Key("summary")).AlignSelf(ui.Stretch).AlignItems(ui.Center).Gap(sp.GapSmall).Role(ui.RoleGroup).Label(vm.CallTitle(loc, name, status.Text)).Children(func() {
 		kit.Avatar(c, kit.AvatarProps{Key: "av", Name: name, Size: tokens.AvatarMedium})
 		ui.Column(c.Key("who-text")).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			kit.Text(c, name, tokens.CallRowName).SingleLine()

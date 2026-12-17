@@ -330,3 +330,65 @@ func TestVoiceVisualizerChoice(t *testing.T) {
 		}
 	}
 }
+
+// Compact mode is off by default; toggling it in Settings > General updates Snapshot.CompactMode immediately,
+// persists on the slow lane, tightens Settings spacing, and fits cleanly in EN/FR across narrow and wide layouts.
+func TestCompactModeSwitch(t *testing.T) {
+	for _, lang := range []string{"en", "fr"} {
+		for _, w := range []int{320, 1040} {
+			t.Run(lang, func(t *testing.T) {
+				h := newHarness(t, opts(lang, w))
+				l := loc(h)
+				h.open()
+				if !h.Has(settings.CompactModeTitle(l)) {
+					t.Fatalf("no %q section: %v", settings.CompactModeTitle(l), h.TT.Texts())
+				}
+				sw, ok := h.control(settings.CompactModeLabel(l))
+				if !ok {
+					t.Fatalf("no compact mode switch %q", settings.CompactModeLabel(l))
+				}
+				if sw.Checked {
+					t.Fatalf("compact mode should be off by default: %+v", sw)
+				}
+				if sw.Bounds.X < 0 || sw.Bounds.X+sw.Bounds.W > float32(w) {
+					t.Errorf("switch outside %d DIP window: %+v", w, sw.Bounds)
+				}
+				voiceDefault, ok := h.TT.Find(settings.VoiceTitle(l))
+				if !ok {
+					t.Fatalf("voice title missing")
+				}
+				h.press(settings.CompactModeLabel(l))
+				h.Settle()
+				if !h.Core.Snapshot().CompactMode {
+					t.Fatal("Snapshot.CompactMode not published immediately")
+				}
+				h.Lanes()
+				if !h.Core.prefs.CompactMode() {
+					t.Fatal("CompactMode not persisted on slow lane")
+				}
+				swOn, _ := h.control(settings.CompactModeLabel(l))
+				if !swOn.Checked {
+					t.Fatalf("switch not shown on: %+v", swOn)
+				}
+				voiceCompact, ok := h.TT.Find(settings.VoiceTitle(l))
+				if !ok {
+					t.Fatalf("voice title missing in compact mode")
+				}
+				if voiceCompact.Y >= voiceDefault.Y {
+					t.Errorf("expected compact mode to move lower sections up: default Y=%v, compact Y=%v", voiceDefault.Y, voiceCompact.Y)
+				}
+				kittest.AssertAllNamed(t, h.TT)
+				// Toggle back off.
+				h.press(settings.CompactModeLabel(l))
+				h.Settle()
+				if h.Core.Snapshot().CompactMode {
+					t.Fatal("Snapshot.CompactMode did not turn back off")
+				}
+				h.Lanes()
+				if h.Core.prefs.CompactMode() {
+					t.Fatal("CompactMode=false not persisted")
+				}
+			})
+		}
+	}
+}

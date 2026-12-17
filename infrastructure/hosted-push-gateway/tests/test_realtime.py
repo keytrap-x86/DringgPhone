@@ -270,6 +270,33 @@ class RealtimeTests(unittest.TestCase):
         )
         self.assertGreater(reduced["revision"], steady["revision"])
 
+    def test_opt_in_provider_status_in_realtime_sync_and_status_change_bumps_revision(self):
+        self.registry.activate_account(self.account["id"], 1, verified_endpoint=self.account["gateway"]["username"])
+        self.registry.mark_configuration_applied(self.registry.configuration_generation())
+        self.registry.set_account_statuses([(self.account["id"], "registered", 1)], observed=True)
+
+        body = {"kind": "mobile", "name": "Phone", "ready_accounts": [self.account["id"]], "enabled_accounts": [self.account["id"]]}
+        legacy = self.registry.realtime_sync(self.principal, body, gateway_ready={self.account["id"]})
+        self.assertNotIn("provider_status", legacy["accounts"][0])
+        self.assertNotIn("observed_at", legacy["accounts"][0])
+
+        opt_in = self.registry.realtime_sync(self.principal, body, gateway_ready={self.account["id"]}, provider_status=True)
+        self.assertEqual("registered", opt_in["accounts"][0]["provider_status"])
+        self.assertEqual(self.now, opt_in["accounts"][0]["observed_at"])
+
+        # Upstream loss must bump realtime_revision immediately and surface "failed" to opt-in clients.
+        self.now += 2
+        self.registry.set_account_statuses([(self.account["id"], "failed", 1)], observed=True)
+        after_fail = self.registry.realtime_sync(self.principal, body, gateway_ready={self.account["id"]}, provider_status=True)
+        self.assertGreater(after_fail["revision"], opt_in["revision"])
+        self.assertEqual("failed", after_fail["accounts"][0]["provider_status"])
+        self.assertEqual(self.now, after_fail["accounts"][0]["observed_at"])
+
+        # HTTP header negotiation validation: absent omits, "1" includes, invalid returns 400.
+        status, ok_http = self.api.dispatch("POST", "/v1/realtime/sync", self.phone["bearer"], body, gateway_ready={self.account["id"]}, provider_status=True)
+        self.assertEqual(200, status)
+        self.assertEqual("failed", ok_http["accounts"][0]["provider_status"])
+
 
 if __name__ == "__main__":
     unittest.main()

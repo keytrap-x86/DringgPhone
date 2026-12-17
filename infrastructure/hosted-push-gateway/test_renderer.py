@@ -42,6 +42,8 @@ class RendererTest(unittest.TestCase):
         self.assertTrue(self.registry.activate_account(account["id"], 1, verified_endpoint=account["gateway"]["username"]))
         activated = render(self.registry.render_snapshot())["pjsip.conf"]
         self.assertIn("[dgr_" + suffix + "_r1]", activated)
+        self.assertIn("max_retries=0\n", activated)
+        self.assertIn("auth_rejection_permanent=no\n", activated)
         self.assertEqual("pending", self.registry.get_account(principal, account["id"])["status"])
 
     def test_offline_retains_phone_identity_but_omits_provider_secrets_and_rejects_call_contexts(self):

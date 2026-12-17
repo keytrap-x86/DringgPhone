@@ -2,6 +2,7 @@ package vm
 
 import (
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -21,6 +22,16 @@ type Facts struct {
 	State    *state.AppState
 	Realtime realtime.View
 	Meta     intents.Meta
+	// Now overrides time.Now() when evaluating upstream provider staleness (zero uses time.Now()).
+	Now time.Time
+}
+
+func providerHealthOf(f Facts, local domain.UUID) realtime.ProviderHealth {
+	now := f.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	return f.Realtime.ProviderHealthAt(local, now)
 }
 
 // health is the registration health of one saved account, as the tray aggregate decides it: an account the user switched off
@@ -110,11 +121,54 @@ func ChipOf(loc i18n.Localizer, f Facts) Chip {
 	if pending > 0 {
 		return Chip{State: kit.ChipConnecting, Text: loc.T(i18n.Registering)}
 	}
-	// Everything registered: where do the calls ring?
+	// Everything registered locally: verify upstream gateway provider registration too.
 	rt := f.Realtime
 	if rt.Enrolled {
 		if !rt.Connected {
 			return Chip{State: kit.ChipWarning, Text: loc.T(i18n.RealtimeReconnecting), Detail: loc.T(i18n.RealtimeDisconnected)}
+		}
+		var providerWarn, providerPending, providerDisabled int
+		firstWarn, firstPending, firstDisabled := -1, -1, -1
+		for i, p := range s.Profiles {
+			if !p.Settings.Enabled {
+				continue
+			}
+			switch providerHealthOf(f, p.ID()) {
+			case realtime.ProviderHealthFailed:
+				text := uistr.T(loc, uistr.ProviderFailed)
+				return Chip{State: kit.ChipError, Text: text,
+					Detail: uistr.T(loc, uistr.ChipDetailAccount, i18n.A("account", statuses[i].Title), i18n.A("status", text))}
+			case realtime.ProviderHealthStale:
+				providerWarn++
+				if firstWarn < 0 {
+					firstWarn = i
+				}
+			case realtime.ProviderHealthConnecting:
+				providerPending++
+				if firstPending < 0 {
+					firstPending = i
+				}
+			case realtime.ProviderHealthDisabled:
+				providerDisabled++
+				if firstDisabled < 0 {
+					firstDisabled = i
+				}
+			}
+		}
+		if providerWarn > 0 {
+			text := uistr.T(loc, uistr.ProviderStale)
+			return Chip{State: kit.ChipWarning, Text: text,
+				Detail: uistr.T(loc, uistr.ChipDetailAccount, i18n.A("account", statuses[firstWarn].Title), i18n.A("status", text))}
+		}
+		if providerPending > 0 {
+			text := uistr.T(loc, uistr.ProviderConnecting)
+			return Chip{State: kit.ChipConnecting, Text: text,
+				Detail: uistr.T(loc, uistr.ChipDetailAccount, i18n.A("account", statuses[firstPending].Title), i18n.A("status", text))}
+		}
+		if providerDisabled > 0 {
+			text := uistr.T(loc, uistr.ProviderDisabled)
+			return Chip{State: kit.ChipWarning, Text: text,
+				Detail: uistr.T(loc, uistr.ChipDetailAccount, i18n.A("account", statuses[firstDisabled].Title), i18n.A("status", text))}
 		}
 		for _, p := range s.Profiles {
 			if p.Settings.Enabled && rt.OtherMaster(p.ID()) {
@@ -189,7 +243,24 @@ func Accounts(loc i18n.Localizer, f Facts) []Account {
 	var out []Account
 	for i, st := range present.AccountStatuses(loc, s) {
 		a := Account{Profile: st.Profile, Title: st.Title, Pill: st.Pill, Notice: st.Notice, Dialable: dialable[st.Profile]}
-		a.PillVariant, a.PillIcon = pillOf(healthOf(s, s.Profiles[i]))
+		h := healthOf(s, s.Profiles[i])
+		a.PillVariant, a.PillIcon = pillOf(h)
+		if h == healthOK {
+			switch providerHealthOf(f, st.Profile) {
+			case realtime.ProviderHealthFailed:
+				a.Pill.Text = uistr.T(loc, uistr.ProviderFailed)
+				a.PillVariant, a.PillIcon = kit.BadgeDestructive, kit.IconCircleAlert
+			case realtime.ProviderHealthStale:
+				a.Pill.Text = uistr.T(loc, uistr.ProviderStale)
+				a.PillVariant, a.PillIcon = kit.BadgeOutline, kit.IconTriangleAlert
+			case realtime.ProviderHealthConnecting:
+				a.Pill.Text = uistr.T(loc, uistr.ProviderConnecting)
+				a.PillVariant, a.PillIcon = kit.BadgeOutline, kit.IconLoaderCircle
+			case realtime.ProviderHealthDisabled:
+				a.Pill.Text = uistr.T(loc, uistr.ProviderDisabled)
+				a.PillVariant, a.PillIcon = kit.BadgeSecondary, kit.IconTriangleAlert
+			}
+		}
 		a.Ring = ringOf(loc, f, st.Profile, a.Dialable)
 		out = append(out, a)
 	}
@@ -304,16 +375,29 @@ func Issues(loc i18n.Localizer, f Facts, lastError domain.Option[domain.Presenta
 		all = append(all, Band{Kind: BandEngine, Severity: kit.BandDanger, Icon: kit.IconCircleAlert, Message: p.Text, Detail: p.Detail.UnwrapOr("")})
 	}
 	for i, st := range present.AccountStatuses(loc, s) {
-		if healthOf(s, s.Profiles[i]) != healthFailed {
+		h := healthOf(s, s.Profiles[i])
+		if h == healthFailed {
+			text := st.Pill.Text
+			if n, ok := st.Notice.Get(); ok && n.Text != "" {
+				text = n.Text
+			}
+			all = append(all, Band{Kind: BandRegistration, Severity: kit.BandDanger, Icon: kit.IconCircleAlert,
+				Message: uistr.T(loc, uistr.BandRegistrationFailed, i18n.A("account", st.Title), i18n.A("text", text)),
+				Detail:  st.Pill.Detail.UnwrapOr(""), Account: domain.Some(st.Profile)})
 			continue
 		}
-		text := st.Pill.Text
-		if n, ok := st.Notice.Get(); ok && n.Text != "" {
-			text = n.Text
+		if h == healthOK {
+			switch providerHealthOf(f, st.Profile) {
+			case realtime.ProviderHealthFailed:
+				all = append(all, Band{Kind: BandRegistration, Severity: kit.BandDanger, Icon: kit.IconCircleAlert,
+					Message: uistr.T(loc, uistr.BandProviderFailed, i18n.A("account", st.Title)),
+					Account: domain.Some(st.Profile)})
+			case realtime.ProviderHealthStale:
+				all = append(all, Band{Kind: BandRegistration, Severity: kit.BandWarning, Icon: kit.IconTriangleAlert,
+					Message: uistr.T(loc, uistr.BandProviderStale, i18n.A("account", st.Title)),
+					Account: domain.Some(st.Profile)})
+			}
 		}
-		all = append(all, Band{Kind: BandRegistration, Severity: kit.BandDanger, Icon: kit.IconCircleAlert,
-			Message: uistr.T(loc, uistr.BandRegistrationFailed, i18n.A("account", st.Title), i18n.A("text", text)),
-			Detail:  st.Pill.Detail.UnwrapOr(""), Account: domain.Some(st.Profile)})
 	}
 	if s.Network == platform.NetworkOffline && hasEnabled(s) {
 		all = append(all, Band{Kind: BandOffline, Severity: kit.BandWarning, Icon: kit.IconWifiOff, Message: present.OfflineNoticeText(loc)})

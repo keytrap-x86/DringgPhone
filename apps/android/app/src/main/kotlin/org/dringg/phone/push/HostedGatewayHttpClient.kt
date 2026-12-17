@@ -87,15 +87,36 @@ class HostedGatewayHttpClient internal constructor(apiUrl: String, private val g
             if (accountJson.length() > 3) invalidResponse()
             val accounts = (0 until accountJson.length()).map { index ->
                 val account = accountJson.getJSONObject(index)
+                val expectedKeys = mutableSetOf("account_id", "label", "master")
                 val epoch = if (account.has("direct_registration_epoch")) {
-                    requireKeys(account, setOf("account_id", "label", "master", "direct_registration_epoch"))
+                    expectedKeys.add("direct_registration_epoch")
                     // getLong also coerces strings/floats and can overflow; the wire contract permits integers only.
                     when (val raw = account.get("direct_registration_epoch")) {
                         is Int -> raw.toLong().takeIf { it >= 0 } ?: invalidResponse()
                         is Long -> raw.takeIf { it >= 0 } ?: invalidResponse()
                         else -> invalidResponse()
                     }
-                } else { requireKeys(account, setOf("account_id", "label", "master")); null }
+                } else null
+                val providerStatus = if (account.has("provider_status")) {
+                    expectedKeys.add("provider_status")
+                    expectedKeys.add("observed_at")
+                    when (account.getString("provider_status")) {
+                        "pending" -> HostedProviderStatus.Pending
+                        "registered" -> HostedProviderStatus.Registered
+                        "failed" -> HostedProviderStatus.Failed
+                        "disabled" -> HostedProviderStatus.Disabled
+                        else -> invalidResponse()
+                    }
+                } else null
+                val observedAt = if (providerStatus != null) {
+                    if (!account.has("observed_at")) invalidResponse()
+                    if (account.isNull("observed_at")) null else when (val raw = account.get("observed_at")) {
+                        is Int -> timestamp(raw.toLong())
+                        is Long -> timestamp(raw)
+                        else -> invalidResponse()
+                    }
+                } else null
+                requireKeys(account, expectedKeys)
                 val master = if (account.isNull("master")) null else account.getJSONObject("master").let { device ->
                     requireKeys(device, setOf("installation_id", "name", "kind"))
                     val selected = HostedMasterDevice(device.getString("installation_id").checked("ins_[0-9a-f]{32}"),
@@ -103,7 +124,7 @@ class HostedGatewayHttpClient internal constructor(apiUrl: String, private val g
                     if (devices.none { it.installationId == selected.installationId && it.name == selected.name && it.kind == selected.kind }) invalidResponse()
                     selected
                 }
-                HostedRealtimeAccount(account.getString("account_id").checked("acc_[0-9a-f]{32}"), account.getString("label"), master, epoch)
+                HostedRealtimeAccount(account.getString("account_id").checked("acc_[0-9a-f]{32}"), account.getString("label"), master, epoch, providerStatus, observedAt)
             }
             if (accounts.map { it.accountId }.toSet().size != accounts.size) invalidResponse()
             HostedRealtimeSnapshot(revision, lease, accounts, devices, handoffRevision)
@@ -321,6 +342,7 @@ class HostedGatewayHttpClient internal constructor(apiUrl: String, private val g
             if (realtimeRequest) {
                 connection.setRequestProperty("X-Dringg-Realtime-Lease", "3")
                 connection.setRequestProperty("X-Dringg-Realtime-Direct-Recovery", "1")
+                connection.setRequestProperty("X-Dringg-Realtime-Provider-Status", "1")
             }
             // Ask a supporting gateway for handoff_revision (an older one ignores the header).
             if (path == "/v1/realtime/sync") connection.setRequestProperty("X-Dringg-Realtime-Handoff", "1")

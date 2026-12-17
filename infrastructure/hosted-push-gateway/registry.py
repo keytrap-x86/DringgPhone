@@ -25,7 +25,7 @@ from pathlib import Path
 
 from crypto import Vault
 from errors import GatewayError, require
-from validation import ACCOUNT_ID, FCM_TOKEN, ProviderValidator, display_text, object_keys, public_provider, text
+from validation import ACCOUNT_ID, FCM_TOKEN, ProviderValidator, display_text, object_keys, public_ip, public_provider, text
 
 REALTIME_LEASE_SECONDS = 3
 MAX_ACCOUNT_MEMBERS = 8
@@ -699,7 +699,7 @@ class Registry:
             "CASE WHEN r.kind='desktop' THEN 0 WHEN r.expires>? AND q.account IS NOT NULL THEN 1 ELSE 2 END,i.id LIMIT 1",
             parameters).fetchone()
 
-    def select_master(self, principal: Principal, raw: dict, *, direct_recovery=False) -> dict:
+    def select_master(self, principal: Principal, raw: dict, *, direct_recovery=False, provider_status=False) -> dict:
         """Account-scoped user preference. It changes only subsequent routing decisions, never a live call."""
         object_keys(raw, {"account_id", "mode"}, {"account_id", "mode"})
         require(raw["mode"] in ("this_device", "automatic"))
@@ -718,7 +718,7 @@ class Registry:
             elif previous is not None:
                 self._db.execute("DELETE FROM master_preferences WHERE account=?", (account,))
                 self._realtime_changed()
-            return self._realtime_snapshot(principal, direct_recovery=direct_recovery)
+            return self._realtime_snapshot(principal, direct_recovery=direct_recovery, provider_status=provider_status)
 
     def master_endpoint(self, account_id: str) -> str | None:
         """Trusted call-worker selection, recomputed for every push/contact/dial attempt."""
@@ -736,6 +736,7 @@ class Registry:
         principal: Principal,
         *,
         direct_recovery=False,
+        provider_status=False,
         check_principal=True,
         expire_realtime=True,
         expire_handoffs=True,
@@ -748,8 +749,11 @@ class Registry:
             self._expire_handoffs()
         now = self.clock()
         owned = self._db.execute(
-            "SELECT m.account,m.label,COALESCE(ep.epoch,0) AS direct_registration_epoch "
-            "FROM presence_members m LEFT JOIN direct_registration_epochs ep ON ep.account=m.account "
+            "SELECT m.account,m.label,m.mode,COALESCE(ep.epoch,0) AS direct_registration_epoch,"
+            "a.status AS provider_status,a.observed_at AS observed_at "
+            "FROM presence_members m "
+            "LEFT JOIN direct_registration_epochs ep ON ep.account=m.account "
+            "LEFT JOIN accounts a ON a.id=m.account "
             "WHERE m.installation=? ORDER BY m.account",
             (principal.installation_id,),
         ).fetchall()
@@ -783,6 +787,9 @@ class Registry:
             entry = {"account_id": account["account"], "label": account["label"], "master": masters.get(account["account"])}
             if direct_recovery:
                 entry["direct_registration_epoch"] = account["direct_registration_epoch"]
+            if provider_status and account["mode"] == "gateway" and account["provider_status"] is not None:
+                entry["provider_status"] = account["provider_status"]
+                entry["observed_at"] = account["observed_at"]
             accounts.append(entry)
         devices = [{"installation_id": row["id"], "name": row["name"], "kind": row["kind"], "online": row["expires"] > now}
             for row in self._db.execute("SELECT i.id,COALESCE(r.name,i.name) AS name,COALESCE(r.kind,'mobile') AS kind,"
@@ -792,7 +799,7 @@ class Registry:
         return {"revision": self._db.execute("SELECT value FROM metadata WHERE key='realtime_revision'").fetchone()[0],
                 "lease_seconds": REALTIME_LEASE_SECONDS, "accounts": accounts, "devices": devices}
 
-    def realtime_sync(self, principal: Principal, raw: dict, *, gateway_ready: set[str] | None = None, direct_recovery=False, handoff=False) -> dict:
+    def realtime_sync(self, principal: Principal, raw: dict, *, gateway_ready: set[str] | None = None, direct_recovery=False, handoff=False, provider_status=False) -> dict:
         object_keys(raw, {"kind", "name", "ready_accounts", "enabled_accounts", "after_revision", "wait_seconds"}, {"kind", "name", "ready_accounts"})
         require(raw["kind"] in ("desktop", "mobile"))
         name = text(raw["name"], 80)
@@ -876,7 +883,7 @@ class Registry:
                         self._db.execute("INSERT INTO upstream_refresh_requests VALUES(?,?,?,?) ON CONFLICT(account) DO UPDATE SET "
                             "revision=excluded.revision,endpoint=excluded.endpoint,request=excluded.request",
                             (account, row["revision"], row["endpoint"], secrets.token_hex(16)))
-            result = self._realtime_snapshot(principal, direct_recovery=direct_recovery, check_principal=False, expire_realtime=False)
+            result = self._realtime_snapshot(principal, direct_recovery=direct_recovery, provider_status=provider_status, check_principal=False, expire_realtime=False)
             if handoff and (wait <= 0 or after != result["revision"]):
                 result = dict(result, handoff_revision=self._handoff_revision(principal, expire_handoffs=False))
                 handoff_computed = True
@@ -899,7 +906,7 @@ class Registry:
                         needs_write = True
             if needs_write:
                 with self._transaction():
-                    result = self._realtime_snapshot(principal, direct_recovery=direct_recovery)
+                    result = self._realtime_snapshot(principal, direct_recovery=direct_recovery, provider_status=provider_status)
                 self._scrub_wal()
         if handoff and not handoff_computed:
             # After deadlines were applied, including at the end of a held poll. Opt-in: old clients reject unknown fields.
@@ -1533,6 +1540,7 @@ class Registry:
             rows = {row["id"]: dict(row) for row in self._db.execute(
                 "SELECT id,revision,desired_enabled,activated,status,observed_at FROM accounts").fetchall()}
             updated = 0
+            status_changed = False
             for account_id, status, expected_revision in normalized:
                 row = rows.get(account_id)
                 if not self._status_write_needed(row, status, expected_revision, observed, observed_at, config_applied, refresh_seconds):
@@ -1549,9 +1557,63 @@ class Registry:
                     ).rowcount
                 if count:
                     updated += count
+                    if row["status"] != status:
+                        status_changed = True
                     row["status"] = status
                     row["observed_at"] = observed_at
+            if status_changed:
+                self._realtime_changed()
             return updated
+
+    def refresh_provider_addresses(self) -> int:
+        """Trusted worker only: re-resolve provider/proxy DNS so static permit= ACLs stay current across IP rotations."""
+        with self._read_transaction():
+            rows = self._db.execute(
+                "SELECT id,tenant,revision,config FROM accounts WHERE desired_enabled=1 ORDER BY id"
+            ).fetchall()
+            targets = []
+            for row in rows:
+                provider = self._provider(row)
+                targets.append((row["id"], row["tenant"], row["revision"], provider))
+        updates = []
+        for account_id, tenant, revision, provider in targets:
+            changed = False
+            updated_provider = dict(provider)
+            try:
+                resolved = sorted({public_ip(addr) for addr in self.validator.resolve(provider["host"], provider["port"])})
+                if 0 < len(resolved) <= 16 and resolved != provider["resolved_addresses"]:
+                    updated_provider["resolved_addresses"] = resolved
+                    changed = True
+            except GatewayError:
+                pass
+            if provider.get("outbound_proxy"):
+                proxy = dict(provider["outbound_proxy"])
+                try:
+                    proxy_resolved = sorted({public_ip(addr) for addr in self.validator.resolve(proxy["host"], proxy["port"])})
+                    if 0 < len(proxy_resolved) <= 16 and proxy_resolved != proxy["resolved_addresses"]:
+                        proxy["resolved_addresses"] = proxy_resolved
+                        updated_provider["outbound_proxy"] = proxy
+                        changed = True
+                except GatewayError:
+                    pass
+            if changed:
+                updates.append((account_id, tenant, revision, updated_provider))
+        if not updates:
+            return 0
+        applied = 0
+        with self._transaction():
+            for account_id, tenant, revision, updated_provider in updates:
+                row = self._db.execute(
+                    "SELECT tenant,revision,desired_enabled FROM accounts WHERE id=?", (account_id,)
+                ).fetchone()
+                if row is None or not row["desired_enabled"] or row["revision"] != revision or row["tenant"] != tenant:
+                    continue
+                secret = self.vault.seal(updated_provider, tenant, account_id, "provider", revision)
+                self._db.execute("UPDATE accounts SET config=? WHERE id=? AND revision=?", (secret, account_id, revision))
+                applied += 1
+            if applied:
+                self._db.execute("UPDATE metadata SET value=value+1 WHERE key='generation'")
+        return applied
 
     def activate_account(self, account_id: str, expected_revision: int, *, verified_endpoint: str) -> bool:
         """Trusted worker only, after observing an authenticated TLS contact for this exact device/account.

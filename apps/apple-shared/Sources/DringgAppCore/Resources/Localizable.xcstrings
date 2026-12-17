@@ -1693,6 +1693,66 @@
         }
       }
     },
+    "Provider connecting…": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connexion au fournisseur…"
+          }
+        }
+      }
+    },
+    "Provider paused": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fournisseur en pause"
+          }
+        }
+      }
+    },
+    "Provider registration failed — calls may not arrive until the provider reconnects.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec d’enregistrement auprès du fournisseur — les appels risquent de ne pas arriver tant qu’il n’est pas reconnecté."
+          }
+        }
+      }
+    },
+    "Provider status could not be confirmed recently — incoming calls may be affected.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’état du fournisseur n’a pas pu être confirmé récemment — les appels entrants peuvent être affectés."
+          }
+        }
+      }
+    },
+    "Provider unreachable": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fournisseur injoignable"
+          }
+        }
+      }
+    },
+    "Provider unverified": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fournisseur non vérifié"
+          }
+        }
+      }
+    },
     "Pick up": {
       "localizations": {
         "fr": {

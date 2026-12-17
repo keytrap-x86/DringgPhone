@@ -12,6 +12,7 @@
 
 #include "engine.hpp"
 #include "retry_policy.hpp"
+#include "system_resolver.hpp"
 
 #include <pjsua2.hpp>
 
@@ -922,4 +923,93 @@ TEST_CASE("two network changes in quick succession during the first REGISTER: re
     CHECK(dg_engine_handle_network_change(e.h) == DG_OK);
     check_registered_promptly(e, acc, t0, 0, 6s);
     CHECK(e.recoveries() == 2);
+}
+
+// ---- Lot 1 regressions: refresh fallback zombie & forced refresh REGISTER ----
+
+namespace {
+
+class RecoveryFakeDns final : public dringg::sysdns::Backend {
+public:
+    std::vector<dringg::sysdns::Address> addrs;
+
+    dringg::sysdns::Answer lookup(const dringg::sysdns::Query& q) override {
+        dringg::sysdns::Answer a;
+        a.outcome = dringg::sysdns::Outcome::ok;
+        a.addrs = addrs;
+        for (auto& x : a.addrs) x.name = q.host;
+        return a;
+    }
+};
+
+struct RecoveryResolverGuard {
+    std::shared_ptr<RecoveryFakeDns> backend = std::make_shared<RecoveryFakeDns>();
+    RecoveryResolverGuard() { dringg::Engine::set_system_resolver_for_testing(backend); }
+    ~RecoveryResolverGuard() { dringg::Engine::set_system_resolver_for_testing(nullptr); }
+};
+
+} // namespace
+
+TEST_CASE("recovery: refresh timeout on dual-stack hostname account leaves REGISTERED, fails, and recovers") {
+    if (!sipp_available()) return;
+    RetryParams fast(kFast);
+    TsxTimers timers(100, 1500);
+    RecoveryResolverGuard dns;
+    dringg::sysdns::Address ipv4;
+    ipv4.ip = {127, 0, 0, 1};
+    dringg::sysdns::Address ipv6;
+    ipv6.v6 = true;
+    ipv6.ip[15] = 1;
+    dns.backend->addrs = {ipv4, ipv6};
+
+    const uint16_t port = free_port(SOCK_DGRAM);
+    // expires=7: PJSUA refreshes 5 s before expiry (~2 s after 200 OK).
+    Sipp registrar(scenario("registrar_ok.xml"), port, false, {{"expires", "7"}});
+    TestEngine e;
+    const std::string domain = "dualstack-refresh.test:" + std::to_string(port);
+    dg_account_config cfg = dgtest::account_config("tester", domain.c_str());
+    cfg.transport = DG_TRANSPORT_UDP;
+    cfg.register_on_add = 1;
+    dg_account_id acc = 0;
+    REQUIRE(dg_account_add(e.h, &cfg, &acc) == DG_OK);
+    REQUIRE(e.rec.wait_reg(acc, DG_REG_REGISTERED, 0, 10s) >= 0);
+
+    // Kill the registrar before the periodic refresh fires. On a dual-stack host
+    // with a hostname domain, onRegState hits the !rdata fallback branch while
+    // last_state_ is still DG_REG_REGISTERED: it must leave REGISTERED, execute
+    // fall_back(), fail, and schedule automatic retries.
+    const size_t after_first = e.rec.reg(acc).size();
+    registrar.stop();
+    const int failed = e.rec.wait_reg(acc, DG_REG_FAILED, after_first, 15s);
+    const auto evs_after_fail = e.rec.reg(acc);
+    CAPTURE(describe(evs_after_fail));
+    REQUIRE(failed >= 0);
+
+    // Bring the registrar back: the scheduled retry must re-register automatically.
+    registrar.start();
+    const int back = e.rec.wait_reg(acc, DG_REG_REGISTERED, static_cast<size_t>(failed) + 1, 15s);
+    CAPTURE(describe(e.rec.reg(acc)));
+    REQUIRE(back >= 0);
+}
+
+TEST_CASE("recovery: dg_account_set_registered(1) on an already REGISTERED account sends a fresh REGISTER") {
+    if (!sipp_available()) return;
+    const uint16_t port = free_port(SOCK_DGRAM);
+    Sipp registrar(scenario("registrar_ok.xml"), port, false, {{"expires", "300"}});
+    TestEngine e;
+    const dg_account_id acc = e.account(port, DG_TRANSPORT_UDP, true);
+    REQUIRE(e.rec.wait_reg(acc, DG_REG_REGISTERED, 0, 10s) >= 0);
+
+    const int before = registrar.received("REGISTER");
+    REQUIRE(before >= 1);
+    REQUIRE(dg_account_set_registered(e.h, acc, 1) == DG_OK);
+
+    const auto deadline = Clock::now() + 5s;
+    while (registrar.received("REGISTER") <= before && Clock::now() < deadline) {
+        std::this_thread::sleep_for(50ms);
+    }
+    CHECK(registrar.received("REGISTER") > before);
+    for (const auto& ev : e.rec.reg(acc)) {
+        CHECK(ev.state != DG_REG_FAILED);
+    }
 }

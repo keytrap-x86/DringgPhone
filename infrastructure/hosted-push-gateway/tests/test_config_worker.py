@@ -329,6 +329,31 @@ class ControlTests(unittest.TestCase):
                 registry.vault.open = original_open
                 registry.close()
 
+    def test_refresh_provider_addresses_updates_permit_and_bumps_generation_without_revising(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            ips = [["8.8.8.8"]]
+            registry = Registry(str(root / "registry.sqlite"), os.urandom(32), sip_host="gateway.example.com",
+                                validator=ProviderValidator(resolver=lambda host, port: list(ips[0])))
+            enrollment = registry.enroll(registry.create_invite())
+            principal = registry.authenticate(enrollment["bearer"])
+            account = registry.create_account(principal, {"provider": {"host": "sip.example.com", "username": "alice", "password": "private"}})
+            registry.register_token(principal, "DnsRefreshFixture")
+            registry.activate_account(account["id"], 1, verified_endpoint=account["gateway"]["username"])
+            try:
+                gen_before = registry.configuration_generation()
+                self.assertEqual(0, registry.refresh_provider_addresses())
+                self.assertEqual(gen_before, registry.configuration_generation())
+
+                ips[0] = ["1.1.1.1", "8.8.8.8"]
+                self.assertEqual(1, registry.refresh_provider_addresses())
+                self.assertGreater(registry.configuration_generation(), gen_before)
+                snap = registry.render_snapshot()
+                self.assertEqual(1, snap["accounts"][0]["revision"])
+                self.assertEqual(["1.1.1.1", "8.8.8.8"], snap["accounts"][0]["provider"]["resolved_addresses"])
+            finally:
+                registry.close()
+
 
 if __name__ == "__main__":
     unittest.main()

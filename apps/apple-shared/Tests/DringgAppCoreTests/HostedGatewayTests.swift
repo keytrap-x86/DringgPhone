@@ -95,6 +95,9 @@ private actor HostedFixtureTransport: HostedGatewayTransport {
     private var completedChallengeRetainedUntil: TimeInterval = 0
     private var holdClaims = false
     private var claimsContinuation: CheckedContinuation<Void, Never>?
+    private var directEpoch: Int64? = nil
+    private var providerStatusValue: String? = nil
+    private var providerObservedAtValue: Int64? = nil
     init(failSync: Bool = false, loseEnrollmentResponse: Bool = false, remoteMaster: Bool = false, hasHostedRoute: Bool = false) {
         self.failSync = failSync; self.loseEnrollmentResponse = loseEnrollmentResponse; self.remoteMaster = remoteMaster
         self.hasHostedRoute = hasHostedRoute
@@ -124,10 +127,20 @@ private actor HostedFixtureTransport: HostedGatewayTransport {
     func realtimeConcurrency() -> Int { maximumRealtime }
     func gatewayReadinessHeaders() -> [[String]] { gatewayReadiness }
     func enableHostedRouteAndChooseAnotherMaster() { hasHostedRoute = true; masterHere = false; revision += 1 }
+    func setDirectEpoch(_ value: Int64?) { directEpoch = value; revision += 1 }
+    func setProviderStatus(_ status: String?, observedAt: Int64?) {
+        providerStatusValue = status; providerObservedAtValue = observedAt; revision += 1
+    }
     private func observation() throws -> Data {
         let local = masterHere ?? !remoteMaster
         let masterID = local ? installation : "ins_" + String(repeating: "9", count: 32)
-        let accounts: [[String: Any]] = claim == nil ? [] : [["account_id": account, "label": "Office", "master": ["installation_id": masterID, "name": "Desk", "kind": "desktop"]]]
+        var accountDict: [String: Any] = ["account_id": account, "label": "Office", "master": ["installation_id": masterID, "name": "Desk", "kind": "desktop"]]
+        if let directEpoch { accountDict["direct_registration_epoch"] = directEpoch }
+        if let providerStatusValue {
+            accountDict["provider_status"] = providerStatusValue
+            accountDict["observed_at"] = providerObservedAtValue ?? NSNull()
+        }
+        let accounts: [[String: Any]] = claim == nil ? [] : [accountDict]
         return try JSONSerialization.data(withJSONObject: ["revision": revision, "lease_seconds": leaseSeconds, "accounts": accounts,
             "devices": [["installation_id": masterID, "name": "Desk", "kind": "desktop", "online": true]]])
     }
@@ -990,5 +1003,66 @@ struct HostedGatewayTests {
     @Test func snapshotRejectsMasterOutsideDeviceList() throws {
         let invalid = Data("{\"revision\":1,\"lease_seconds\":15,\"accounts\":[{\"account_id\":\"acc_22222222222222222222222222222222\",\"label\":\"Office\",\"master\":{\"installation_id\":\"ins_11111111111111111111111111111111\",\"name\":\"Desk\",\"kind\":\"desktop\"}}],\"devices\":[]}".utf8)
         #expect(throws: HostedGatewayError.invalidResponse) { try JSONDecoder().decode(HostedRealtimeSnapshot.self, from: invalid).validated() }
+    }
+
+    @Test func snapshotDecodesNegotiatedEpochAndProviderStatus() throws {
+        let valid = Data("""
+            {"revision":2,"lease_seconds":3,"accounts":[
+              {"account_id":"acc_22222222222222222222222222222222","label":"Office","master":null,
+               "direct_registration_epoch":4,"provider_status":"failed","observed_at":1700000000}
+            ],"devices":[]}
+            """.utf8)
+        let decoded = try JSONDecoder().decode(HostedRealtimeSnapshot.self, from: valid).validated()
+        #expect(decoded.accounts.first?.directRegistrationEpoch == 4)
+        #expect(decoded.accounts.first?.providerStatus == .failed)
+        #expect(decoded.accounts.first?.observedAt == 1_700_000_000)
+
+        let badEpoch = Data("""
+            {"revision":2,"lease_seconds":3,"accounts":[
+              {"account_id":"acc_22222222222222222222222222222222","label":"Office","master":null,
+               "direct_registration_epoch":-1}
+            ],"devices":[]}
+            """.utf8)
+        #expect(throws: HostedGatewayError.invalidResponse) { try JSONDecoder().decode(HostedRealtimeSnapshot.self, from: badEpoch).validated() }
+    }
+
+    @Test func directRegistrationEpochIncreaseTriggersRefreshOnMaster() async throws {
+        let api = HostedFixtureTransport()
+        await api.setDirectEpoch(0)
+        let secrets = InMemorySecretStore(), fake = FakeEngine()
+        let settings = StoredAccount(username: "alice", domain: "sip.example.com", hasPassword: true)
+        fake.seedSaved([settings.saved()]); try secrets.setPassword("provider-secret", for: settings.id)
+        let store = makeStore(api: api, secrets: secrets, fake: fake)
+        await store.start()
+        store.apply(.registration(accountID: AccountID(rawValue: 1), state: .registered, sipStatus: 200, reason: "OK"))
+        try await wait { store.hostedGateway.snapshot?.accounts.first?.directRegistrationEpoch == 0 }
+        let baselineCalls = fake.calls.filter { $0.hasPrefix("setRegistered:") }.count
+        #expect(baselineCalls == 0, "initial baseline epoch must not trigger recovery")
+
+        await api.setDirectEpoch(1)
+        try await wait { fake.calls.contains("setRegistered:1:true") }
+        #expect(fake.calls.filter { $0 == "setRegistered:1:true" }.count == 1)
+        await store.shutdown()
+    }
+
+    @Test func providerHealthDegradesOnFailureAndStaleness() async throws {
+        let api = HostedFixtureTransport(hasHostedRoute: true)
+        let now = Date(timeIntervalSince1970: 1_700_000_100)
+        await api.setProviderStatus("registered", observedAt: 1_700_000_090)
+        let secrets = InMemorySecretStore(), fake = FakeEngine()
+        let settings = StoredAccount(username: "alice", domain: "sip.example.com", hasPassword: true)
+        fake.seedSaved([settings.saved()]); try secrets.setPassword("provider-secret", for: settings.id)
+        let store = makeStore(api: api, secrets: secrets, fake: fake)
+        await store.start()
+        try await wait { store.hostedGateway.isHosted(settings.id) && store.hostedGateway.snapshot?.accounts.first?.providerStatus == .registered }
+        #expect(store.hostedGateway.providerHealth(for: settings.id, now: now) == .registered)
+        #expect(store.hostedGateway.providerHealth(for: settings.id, now: now.addingTimeInterval(120)) == .stale)
+
+        await api.setProviderStatus("failed", observedAt: 1_700_000_095)
+        try await wait { store.hostedGateway.snapshot?.accounts.first?.providerStatus == .failed }
+        #expect(store.hostedGateway.providerHealth(for: settings.id, now: now) == .failed)
+        #expect(store.hostedGateway.providerHealth(for: settings.id, now: now).presentation?.color == DGColor.stateError)
+        #expect(store.hostedGateway.providerHealth(for: settings.id, now: now).noticeText != nil)
+        await store.shutdown()
     }
 }

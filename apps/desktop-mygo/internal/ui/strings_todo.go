@@ -124,6 +124,12 @@ const (
 	RecordingBadge
 	RecordingElapsed
 	SavingWavTo
+	ProviderConnecting
+	ProviderFailed
+	ProviderStale
+	ProviderDisabled
+	BandProviderFailed
+	BandProviderStale
 	numKeys
 )
 
@@ -235,6 +241,12 @@ var table = map[Key]entry{
 	RecordingBadge:           {"REC", "REC", "", ""},
 	RecordingElapsed:         {"Recording {duration}", "Enregistrement {duration}", "", ""},
 	SavingWavTo:              {"Saving WAV to {path}", "Enregistrement WAV dans {path}", "", ""},
+	ProviderConnecting:       {"Provider connecting…", "Connexion au fournisseur…", "", ""},
+	ProviderFailed:           {"Provider unreachable", "Fournisseur injoignable", "", ""},
+	ProviderStale:            {"Provider unverified", "Fournisseur non vérifié", "", ""},
+	ProviderDisabled:         {"Provider paused", "Fournisseur en pause", "", ""},
+	BandProviderFailed:       {"{account}: provider registration failed", "{account}\u00a0: échec d’enregistrement fournisseur", "", ""},
+	BandProviderStale:        {"{account}: provider status unverified", "{account}\u00a0: état du fournisseur non vérifié", "", ""},
 }
 
 // Entry is a bilingual text (English and French) for a screen package's local string table.

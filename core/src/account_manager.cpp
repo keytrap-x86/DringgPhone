@@ -364,6 +364,32 @@ public:
     // The user wants to be registered. If an unregistration is still in
     // flight, the registration is re-issued once it completes.
     void want_registration() { want_registered_ = true; }
+    bool unregister_pending() const noexcept { return unregister_pending_; }
+
+    // Explicit refresh of an already-registered account (e.g. direct-registration
+    // recovery after a peer withdrew its binding on a single-contact PBX).
+    // Sends a fresh REGISTER on the wire without needlessly dropping the UI out of
+    // REGISTERED while the refresh is in flight; if the refresh fails, onRegState
+    // leaves REGISTERED and enters the normal fallback/retry path.
+    void refresh_registration() {
+        want_registered_ = true;
+        cancel_retry();
+        backoff_.reset();
+        fallback_pending_ = false;
+        fallback_tried_ = false;
+        first_failure_.clear();
+        busy_retries_ = 0;
+        try {
+            setRegistration(true);
+        } catch (const pj::Error& e) {
+            if (e.status == PJSIP_EBUSY) {
+                log::debug("account " + std::to_string(id_) + ": refresh REGISTER already in flight");
+                return;
+            }
+            log::warn("account " + std::to_string(id_) + ": refresh REGISTER failed: " + e.reason);
+            fail(0, e.reason, std::nullopt);
+        }
+    }
 
     // dg_account_add / dg_account_set_registered(1): a user request starts the
     // back-off from its first step again and replaces a pending retry.
@@ -380,6 +406,7 @@ public:
         want_registered_ = true;
         cancel_retry();
         if (new_round) {
+            fallback_pending_ = false;
             fallback_tried_ = false;
             first_failure_.clear();
             busy_retries_ = 0;
@@ -409,6 +436,7 @@ public:
 
     void stop_registration() {
         want_registered_ = false;
+        fallback_pending_ = false;
         cancel_retry();
         const bool active = last_state_ == DG_REG_REGISTERED || last_state_ == DG_REG_IN_PROGRESS;
         if (last_state_ == DG_REG_NONE) return;
@@ -432,6 +460,7 @@ public:
         muted_ = true;
         want_registered_ = false;
         unregister_pending_ = false;
+        fallback_pending_ = false;
         cancel_retry();
         shutdown();  // PJSUA sends a best-effort unregister REGISTER
     }
@@ -491,6 +520,7 @@ public:
     void begin_network_change() {
         cancel_retry();
         backoff_.reset();
+        fallback_pending_ = false;
         pj_started_ = false;
         recovering_ = !muted_;
         // The new network may lack a family (Wi-Fi IPv4 -> IPv6-only cellular):
@@ -580,6 +610,9 @@ public:
                 reg_transport_ = rdata ? rdata->tp_info.transport : nullptr;
                 backoff_.reset();
                 cancel_retry();
+                fallback_pending_ = false;
+                fallback_tried_ = false;
+                first_failure_.clear();
                 emit(DG_REG_REGISTERED, code, prm.reason);
                 if (!want_registered_) {
                     // The user asked to unregister while this registration was in flight.
@@ -628,7 +661,12 @@ public:
                                           l.find("dns lookup timed out") != std::string::npos;
                     if (!tls_refused && !dns_dead && !fallback_tried_ && addrsel::can_fall_back(inputs(), binding_.v6)) {
                         fallback_tried_ = true;
+                        fallback_pending_ = true;
                         first_failure_ = reason;
+                        // A periodic refresh keeps last_state_ == DG_REG_REGISTERED until it
+                        // fails; leave REGISTERED now so the UI reflects the loss and fall_back()
+                        // executes on the command loop instead of silently returning.
+                        if (last_state_ != DG_REG_IN_PROGRESS) emit(DG_REG_IN_PROGRESS, 0, kReasonRegistering);
                         log::info("account " + std::to_string(id_) + ": " + reason + "; trying " +
                                   (binding_.v6 ? "IPv4" : "IPv6"));
                         manager_.post_to_account(id_, [](SipAccount& a) { a.fall_back(); });
@@ -666,7 +704,8 @@ public:
 
     // The family fallback of one attempt (command loop).
     void fall_back() {
-        if (muted_ || !want_registered_ || last_state_ != DG_REG_IN_PROGRESS) return;
+        if (!fallback_pending_ || muted_ || !want_registered_ || last_state_ != DG_REG_IN_PROGRESS) return;
+        fallback_pending_ = false;
         rebind(!binding_.v6);
         try {
             start_registration(kReasonRegistering, false);
@@ -846,6 +885,7 @@ private:
     const addrsel::HostKind kind_;
     AccountBinding binding_;
     bool fallback_tried_ = false;    // the other family was tried in this attempt
+    bool fallback_pending_ = false;  // a fall_back() task is queued for the current attempt
     std::string first_failure_;      // the first family's failure reason
     bool in_reg_callback_ = false;   // inside onRegStarted / onRegState
     bool busy_retry_ = false;        // the timer is a PJSIP_EBUSY retry
@@ -1040,8 +1080,12 @@ dg_status AccountManager::set_registered(dg_account_id id, bool registered) {
     if (it == accounts_.end()) return fail(DG_ERR_NOT_FOUND, "unknown account id " + std::to_string(id));
     SipAccount& account = *it->second;
     if (registered) {
-        if (account.state() == DG_REG_REGISTERED || account.state() == DG_REG_IN_PROGRESS) {
+        if (account.state() == DG_REG_IN_PROGRESS || account.unregister_pending()) {
             account.want_registration();  // undo a pending unregistration (REVIEW-001 R8)
+            return DG_OK;
+        }
+        if (account.state() == DG_REG_REGISTERED) {
+            account.refresh_registration();  // send a fresh REGISTER on the wire
             return DG_OK;
         }
         account.user_register();  // back-off reset; a pending retry is replaced by this attempt

@@ -531,6 +531,10 @@ DG_API dg_status DG_CALL dg_account_remove(dg_engine *engine, dg_account_id id);
  * DG_ERR_INVALID_STATE without unregistering, ending calls or changing the account.
  * Intended for automatic route replacement; dg_account_remove retains its existing semantics. */
 DG_API dg_status DG_CALL dg_account_remove_if_idle(dg_engine *engine, dg_account_id id);
+/* Starts, refreshes, or stops registration for an account. When already REGISTERED
+ * (with no unregistration in flight), registered != 0 sends an immediate refresh REGISTER
+ * on the wire (e.g. to reclaim a single-contact PBX binding); if a refresh is already in
+ * flight it returns DG_OK without disrupting it. */
 DG_API dg_status DG_CALL dg_account_set_registered(dg_engine *engine, dg_account_id id, int32_t registered);
 
 /* Observe a remote destination using this account's configured server, auth and route set.

@@ -94,6 +94,10 @@ type Account struct {
 	// DirectRegistrationEpoch is negotiated by the direct-recovery header.
 	// Absence means an older backend; zero is a valid initial baseline.
 	DirectRegistrationEpoch domain.Option[uint64]
+	// ProviderStatus and ProviderObservedAt are negotiated by the provider-status header
+	// for gateway-routed accounts. Absence means a direct account or an older backend.
+	ProviderStatus     domain.Option[string]
+	ProviderObservedAt domain.Option[uint64]
 }
 
 // Device is a device of an observation.
@@ -149,6 +153,22 @@ func decodeObservationAccount(r json.RawMessage) (Account, error) {
 			o.fail()
 		}
 		a.DirectRegistrationEpoch = domain.Some(epoch)
+	}
+	if _, present := o.fields["provider_status"]; present {
+		st := o.str("provider_status")
+		if !validProviderStatus(st) {
+			o.fail()
+		}
+		a.ProviderStatus = domain.Some(st)
+	}
+	if _, present := o.fields["observed_at"]; present {
+		if raw, ok := o.raw("observed_at"); ok {
+			ts, valid := decodeU64(raw)
+			if !valid || ts > maxObservedTimestamp {
+				o.fail()
+			}
+			a.ProviderObservedAt = domain.Some(ts)
+		}
 	}
 	if sub, ok := o.optObject("master", true); ok {
 		m := Master{InstallationID: sub.str("installation_id"), Name: sub.str("name"), Kind: sub.str("kind")}
@@ -289,6 +309,21 @@ func validDevice(id, label, kind string) bool {
 	return opaque(id, "ins_") && validName(label) && (kind == "desktop" || kind == "mobile")
 }
 
+const (
+	// maxObservedTimestamp matches the gateway/Android upper bound (2100-01-01T00:00:00Z).
+	maxObservedTimestamp uint64 = 4102444800
+	// ProviderStaleThreshold bounds how old a gateway upstream observation can be before it is unverified.
+	ProviderStaleThreshold = 60 * time.Second
+)
+
+func validProviderStatus(st string) bool {
+	switch st {
+	case "pending", "registered", "failed", "disabled":
+		return true
+	}
+	return false
+}
+
 func validateObservationShape(o Observation) error {
 	if !(o.LeaseSeconds == 3 || o.LeaseSeconds == 15) || len(o.Accounts) > 3 || len(o.Devices) > 24 {
 		return ErrFailure
@@ -300,6 +335,12 @@ func validateObservationShape(o Observation) error {
 	}
 	for _, a := range o.Accounts {
 		if !opaque(a.AccountID, "acc_") || len(a.Label) > 320 {
+			return ErrFailure
+		}
+		if st, ok := a.ProviderStatus.Get(); ok && !validProviderStatus(st) {
+			return ErrFailure
+		}
+		if ts, ok := a.ProviderObservedAt.Get(); ok && ts > maxObservedTimestamp {
 			return ErrFailure
 		}
 		if m, ok := a.Master.Get(); ok && !validDevice(m.InstallationID, m.Name, m.Kind) {
@@ -434,6 +475,14 @@ func observationJSON(o Observation) []byte {
 		if epoch, ok := a.DirectRegistrationEpoch.Get(); ok {
 			w.u64("direct_registration_epoch", epoch)
 		}
+		if st, ok := a.ProviderStatus.Get(); ok {
+			w.str("provider_status", st)
+			if ts, hasTS := a.ProviderObservedAt.Get(); hasTS {
+				w.u64("observed_at", ts)
+			} else {
+				w.null("observed_at")
+			}
+		}
 		if m, ok := a.Master.Get(); ok {
 			w.raw("master", masterJSON(m))
 		} else {
@@ -503,4 +552,60 @@ func (v View) OtherMaster(localID domain.UUID) bool {
 	}
 	own, hasOwn := v.InstallationID.Get()
 	return !hasOwn || m.InstallationID != own
+}
+
+// ProviderHealth summarizes the gateway's observed upstream SIP provider registration for a local account.
+type ProviderHealth int
+
+const (
+	// ProviderHealthNotApplicable means direct SIP, disconnected realtime, or an older gateway.
+	ProviderHealthNotApplicable ProviderHealth = iota
+	ProviderHealthRegistered
+	ProviderHealthConnecting
+	ProviderHealthFailed
+	ProviderHealthDisabled
+	ProviderHealthStale
+)
+
+// ProviderHealthAt reports the gateway's upstream provider registration health for localID at now.
+func (v View) ProviderHealthAt(localID domain.UUID, now time.Time) ProviderHealth {
+	if !v.Connected {
+		return ProviderHealthNotApplicable
+	}
+	id := localID.String()
+	i := slices.IndexFunc(v.Links, func(l Link) bool { return l.ClientAccountID == id })
+	if i < 0 || v.Links[i].Mode != "gateway" {
+		return ProviderHealthNotApplicable
+	}
+	o, ok := v.Observation.Get()
+	if !ok {
+		return ProviderHealthNotApplicable
+	}
+	j := slices.IndexFunc(o.Accounts, func(a Account) bool { return a.AccountID == v.Links[i].ID })
+	if j < 0 {
+		return ProviderHealthNotApplicable
+	}
+	st, ok := o.Accounts[j].ProviderStatus.Get()
+	if !ok {
+		return ProviderHealthNotApplicable
+	}
+	switch st {
+	case "failed":
+		return ProviderHealthFailed
+	case "disabled":
+		return ProviderHealthDisabled
+	case "pending":
+		return ProviderHealthConnecting
+	case "registered":
+		ts, hasTS := o.Accounts[j].ProviderObservedAt.Get()
+		if !hasTS {
+			return ProviderHealthStale
+		}
+		if now.Sub(time.Unix(int64(ts), 0)) > ProviderStaleThreshold {
+			return ProviderHealthStale
+		}
+		return ProviderHealthRegistered
+	default:
+		return ProviderHealthNotApplicable
+	}
 }

@@ -41,9 +41,16 @@ data class HostedAccountStatus(
 
 enum class HostedDeviceKind { Desktop, Mobile }
 data class HostedMasterDevice(val installationId: String, val name: String, val kind: HostedDeviceKind)
-data class HostedRealtimeAccount(val accountId: String, val label: String, val master: HostedMasterDevice?,
+data class HostedRealtimeAccount(
+    val accountId: String,
+    val label: String,
+    val master: HostedMasterDevice?,
     /** Negotiated explicit peer-withdrawal epoch. Absent on older servers. Never inferred from the global revision. */
-    val directRegistrationEpoch: Long? = null)
+    val directRegistrationEpoch: Long? = null,
+    /** Negotiated upstream provider status for gateway accounts. Absent for direct accounts or older servers. */
+    val providerStatus: HostedProviderStatus? = null,
+    val observedAt: Long? = null,
+)
 data class HostedRealtimeDevice(val installationId: String, val name: String, val kind: HostedDeviceKind, val online: Boolean)
 /** Safe, session-only routing observation. A failed or expired sync must discard this snapshot. */
 data class HostedRealtimeSnapshot(

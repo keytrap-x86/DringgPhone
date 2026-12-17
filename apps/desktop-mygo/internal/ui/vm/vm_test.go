@@ -3,6 +3,7 @@ package vm_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"dringgphone/desktop/internal/core/domain"
 	"dringgphone/desktop/internal/core/i18n"
@@ -460,5 +461,70 @@ func TestIssuesAreListedInTheOrderOfBandKind(t *testing.T) {
 	}
 	if !(vm.BandLastError < vm.BandEngine && vm.BandEngine < vm.BandRegistration && vm.BandRegistration < vm.BandOffline && vm.BandOffline < vm.BandStorage && vm.BandStorage < vm.BandTLS) {
 		t.Errorf("the BandKind values are not in the order of Issues")
+	}
+}
+
+func TestGatewayProviderStatusDegradesChipPopoverAndIssues(t *testing.T) {
+	now := time.Unix(1_700_000_100, 0)
+	accID := "acc_" + strings.Repeat("a", 32)
+	makeFacts := func(f *uitest.Fake, status string, observed domain.Option[uint64]) vm.Facts {
+		profileID := f.Snapshot().State.Profiles[0].ID().String()
+		fc := facts(f)
+		fc.Now = now
+		fc.Realtime = realtime.View{
+			Enrolled:  true,
+			Connected: true,
+			Links:     []realtime.Link{{ID: accID, ClientAccountID: profileID, Label: "Office", Mode: "gateway"}},
+			Observation: domain.Some(realtime.Observation{
+				Revision:     1,
+				LeaseSeconds: 3,
+				Accounts: []realtime.Account{{
+					AccountID:          accID,
+					Label:              "Office",
+					ProviderStatus:     domain.Some(status),
+					ProviderObservedAt: observed,
+				}},
+			}),
+		}
+		return fc
+	}
+
+	f, _ := fake(t, "en")
+	loc := f.Localizer()
+
+	// Fresh "registered": chip stays OK and no issue band is raised.
+	okFacts := makeFacts(f, "registered", domain.Some(uint64(now.Add(-10*time.Second).Unix())))
+	if c := vm.ChipOf(loc, okFacts); c.State != kit.ChipOK {
+		t.Fatalf("fresh registered: got %+v, want ChipOK", c)
+	}
+	if iss := vm.Issues(loc, okFacts, domain.None[domain.PresentableError]()); len(iss) != 0 {
+		t.Fatalf("fresh registered: unexpected issues %+v", iss)
+	}
+
+	// Upstream "failed": chip turns error, popover degrades, danger band is raised.
+	failFacts := makeFacts(f, "failed", domain.Some(uint64(now.Add(-5*time.Second).Unix())))
+	if c := vm.ChipOf(loc, failFacts); c.State != kit.ChipError || c.Text != "Provider unreachable" {
+		t.Fatalf("failed provider: got %+v", c)
+	}
+	if accs := vm.Accounts(loc, failFacts); len(accs) != 1 || accs[0].PillVariant != kit.BadgeDestructive || accs[0].Pill.Text != "Provider unreachable" {
+		t.Fatalf("failed popover: got %+v", accs)
+	}
+	if iss := vm.Issues(loc, failFacts, domain.None[domain.PresentableError]()); len(iss) != 1 || iss[0].Kind != vm.BandRegistration || iss[0].Severity != kit.BandDanger {
+		t.Fatalf("failed issues: got %+v", iss)
+	}
+
+	// Stale "registered" (> 60 s old): chip turns warning and warning band is raised.
+	staleFacts := makeFacts(f, "registered", domain.Some(uint64(now.Add(-90*time.Second).Unix())))
+	if c := vm.ChipOf(loc, staleFacts); c.State != kit.ChipWarning || c.Text != "Provider unverified" {
+		t.Fatalf("stale provider: got %+v", c)
+	}
+	if iss := vm.Issues(loc, staleFacts, domain.None[domain.PresentableError]()); len(iss) != 1 || iss[0].Kind != vm.BandRegistration || iss[0].Severity != kit.BandWarning {
+		t.Fatalf("stale issues: got %+v", iss)
+	}
+
+	// Upstream "pending": chip shows connecting.
+	pendFacts := makeFacts(f, "pending", domain.None[uint64]())
+	if c := vm.ChipOf(loc, pendFacts); c.State != kit.ChipConnecting || c.Text != "Provider connecting…" {
+		t.Fatalf("pending provider: got %+v", c)
 	}
 }

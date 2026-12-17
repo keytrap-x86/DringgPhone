@@ -37,13 +37,22 @@ final class AccountStatusPanel: UIStackView {
         let starting: Bool = if case .starting = state.engine { true } else { false }
         let items: [ItemSignature] = starting ? [] : state.profiles.map { p in
             let reg = state.registration(of: p)
-            let presentation = RegistrationPresentation.make(
+            var presentation = RegistrationPresentation.make(
                 state: reg?.registration ?? .none,
                 sipStatus: reg?.lastSIPStatus ?? 0,
                 reason: reg?.lastReason ?? "",
                 network: state.network
             )
-            let notice = Self.notice(for: p, reg: reg, network: state.network)
+            var notice = Self.notice(for: p, reg: reg, network: state.network)
+            if state.network == .online, reg?.registration == .registered {
+                let providerHealth = env.store.hostedGateway.providerHealth(for: p.id)
+                if let degraded = providerHealth.presentation {
+                    presentation = degraded
+                }
+                if notice == nil, let text = providerHealth.noticeText {
+                    notice = AccountNotice(isError: providerHealth == .failed, offline: false, text: text, actions: [])
+                }
+            }
             return ItemSignature(profileID: p.id, engineID: p.engineID, title: p.settings.title, presentation: presentation, notice: notice)
         }
         let signature = RenderSignature(starting: starting, items: items)

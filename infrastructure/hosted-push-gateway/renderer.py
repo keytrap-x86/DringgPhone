@@ -74,7 +74,7 @@ def render(snapshot: dict) -> dict:
                 f"[dgr_{suffix}_r{revision}]\ntype=registration\ntransport=trunk-{transport}\noutbound_auth={auth}\n"
                 f"server_uri={_value(_server(provider))}\nclient_uri=sip:{username}@{_host(provider['domain'])}\n"
                 f"contact_user=dgc_{suffix}\nline=yes\nendpoint={trunk}\nexpiration={expiry}\n"
-                "retry_interval=60\nforbidden_retry_interval=300\nfatal_retry_interval=300\nmax_retries=10\nauth_rejection_permanent=yes\n" + proxy + "\n"
+                "retry_interval=60\nforbidden_retry_interval=300\nfatal_retry_interval=300\nmax_retries=0\nauth_rejection_permanent=no\n" + proxy + "\n"
             )
         for device in account["devices"]:
             endpoint = device["endpoint"]

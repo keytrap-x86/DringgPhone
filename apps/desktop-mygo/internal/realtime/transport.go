@@ -108,6 +108,7 @@ func (h *httpClient) exchangeCtx(parent context.Context, path string, headers []
 	}
 	if path == pathSync || path == pathMaster {
 		req.Header.Set("X-Dringg-Realtime-Direct-Recovery", "1")
+		req.Header.Set("X-Dringg-Realtime-Provider-Status", "1")
 	}
 	if path == pathSync {
 		req.Header.Set("X-Dringg-Realtime-Handoff", "1") // a gateway with handoff answers handoff_revision

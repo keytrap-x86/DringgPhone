@@ -52,11 +52,67 @@ public struct HostedMasterDevice: Codable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey { case installationID = "installation_id", name, kind }
 }
 
+public enum HostedProviderStatus: String, Codable, Sendable, Equatable {
+    case pending, registered, failed, disabled
+}
+
+public enum HostedProviderHealth: Sendable, Equatable {
+    case notApplicable
+    case registered
+    case connecting
+    case failed
+    case disabled
+    case stale
+
+    public var presentation: StatePresentation? {
+        switch self {
+        case .notApplicable, .registered:
+            return nil
+        case .connecting:
+            return StatePresentation(color: DGColor.stateWarn, icon: .spinner, text: L("Provider connecting…"), detail: nil)
+        case .failed:
+            return StatePresentation(color: DGColor.stateError, icon: .symbol("exclamationmark.circle.fill"), text: L("Provider unreachable"), detail: nil)
+        case .stale:
+            return StatePresentation(color: DGColor.stateWarn, icon: .symbol("exclamationmark.triangle.fill"), text: L("Provider unverified"), detail: nil)
+        case .disabled:
+            return StatePresentation(color: DGColor.stateEnded, icon: .symbol("pause.circle.fill"), text: L("Provider paused"), detail: nil)
+        }
+    }
+
+    public var noticeText: String? {
+        switch self {
+        case .failed:
+            return L("Provider registration failed — calls may not arrive until the provider reconnects.")
+        case .stale:
+            return L("Provider status could not be confirmed recently — incoming calls may be affected.")
+        default:
+            return nil
+        }
+    }
+}
+
 public struct HostedRealtimeAccount: Codable, Sendable, Equatable {
     public let accountID: String
     public let label: String
     public let master: HostedMasterDevice?
-    enum CodingKeys: String, CodingKey { case accountID = "account_id", label, master }
+    public let directRegistrationEpoch: Int64?
+    public let providerStatus: HostedProviderStatus?
+    public let observedAt: Int64?
+    enum CodingKeys: String, CodingKey {
+        case accountID = "account_id", label, master
+        case directRegistrationEpoch = "direct_registration_epoch"
+        case providerStatus = "provider_status"
+        case observedAt = "observed_at"
+    }
+    public init(accountID: String, label: String, master: HostedMasterDevice?,
+                directRegistrationEpoch: Int64? = nil,
+                providerStatus: HostedProviderStatus? = nil,
+                observedAt: Int64? = nil) {
+        self.accountID = accountID; self.label = label; self.master = master
+        self.directRegistrationEpoch = directRegistrationEpoch
+        self.providerStatus = providerStatus
+        self.observedAt = observedAt
+    }
 }
 
 public struct HostedRealtimeDevice: Codable, Sendable, Equatable {
@@ -81,7 +137,11 @@ public struct HostedRealtimeSnapshot: Codable, Sendable, Equatable {
         guard revision >= 0, (handoffRevision ?? 0) >= 0, [3, 15].contains(leaseSeconds), accounts.count <= 8, devices.count <= 24,
               Set(accounts.map(\.accountID)).count == accounts.count,
               Set(devices.map(\.installationID)).count == devices.count,
-              accounts.allSatisfy({ hostedID($0.accountID, prefix: "acc_") && $0.label.count <= 80 }),
+              accounts.allSatisfy({
+                  hostedID($0.accountID, prefix: "acc_") && $0.label.count <= 80 &&
+                  ($0.directRegistrationEpoch ?? 0) >= 0 &&
+                  ($0.observedAt.map { $0 >= 0 && $0 <= 4_102_444_800 } ?? true)
+              }),
               devices.allSatisfy({ hostedID($0.installationID, prefix: "ins_") && validDeviceName($0.name) }),
               accounts.allSatisfy({ account in
                   guard let master = account.master else { return true }
@@ -187,6 +247,8 @@ public struct HostedGatewayHTTP: HostedGatewayTransport {
         request.httpMethod = method
         if path == "/v1/realtime/sync" || path == "/v1/realtime/master" {
             request.setValue("3", forHTTPHeaderField: "X-Dringg-Realtime-Lease")
+            request.setValue("1", forHTTPHeaderField: "X-Dringg-Realtime-Direct-Recovery")
+            request.setValue("1", forHTTPHeaderField: "X-Dringg-Realtime-Provider-Status")
             request.timeoutInterval = 2.5
         }
         if path == "/v1/realtime/sync" {
@@ -389,6 +451,7 @@ public final class HostedGatewayModel {
     @ObservationIgnored private var retrySleep: Task<Void, Never>?
     @ObservationIgnored private var urgentRouteChecks: Set<String> = []
     @ObservationIgnored private var lastRouteChecks: [String: Date] = [:]
+    @ObservationIgnored private var directEpochs: [String: Int64] = [:]
     // Dedicated items in the bundle-scoped Keychain; never written to defaults or the account database.
     nonisolated static let vaultKey = UUID(uuidString: "D62DF9A4-6821-4D7C-9E9A-BFD01BF318CC")!
     nonisolated static let identityKey = UUID(uuidString: "D62DF9A4-6821-4D7C-9E9A-BFD01BF318CE")!
@@ -432,6 +495,22 @@ public final class HostedGatewayModel {
     public func isHosted(_ profile: UUID) -> Bool { hostedProfiles.contains(profile) }
     private var bindings: [HostedPresenceBinding] {
         vault?.presence ?? vault?.routes.map { HostedPresenceBinding(accountID: $0.accountID, profileID: $0.profileID) } ?? []
+    }
+
+    public static let providerStaleThreshold: TimeInterval = 60
+
+    public func providerHealth(for profile: UUID, now: Date = Date()) -> HostedProviderHealth {
+        guard isHosted(profile), let account = freshAccount(for: profile), let status = account.providerStatus else {
+            return .notApplicable
+        }
+        switch status {
+        case .failed: return .failed
+        case .disabled: return .disabled
+        case .pending: return .connecting
+        case .registered:
+            guard let observedAt = account.observedAt else { return .stale }
+            return now.timeIntervalSince1970 - Double(observedAt) > Self.providerStaleThreshold ? .stale : .registered
+        }
     }
     public func masterText(for profile: UUID) -> String? {
         guard cryptography != nil || isHosted(profile) || bindings.contains(where: { $0.profileID == profile }) else { return nil }
@@ -676,7 +755,7 @@ public final class HostedGatewayModel {
     }
 
     func start(store: AppStore) { self.store = store; restart() }
-    func accountsChanged() { claimsGeneration += 1; clearAuthority(); preferenceFailures = [:]; retrySleep?.cancel(); heartbeatSleep?.cancel() }
+    func accountsChanged() { claimsGeneration += 1; directEpochs = [:]; clearAuthority(); preferenceFailures = [:]; retrySleep?.cancel(); heartbeatSleep?.cancel() }
     func availabilityChanged() {
         readinessGeneration += 1; clearAuthority(); retrySleep?.cancel(); heartbeatSleep?.cancel()
         urgentRouteChecks.formUnion(bindings.filter { binding in
@@ -1060,8 +1139,38 @@ public final class HostedGatewayModel {
             }
         }
         publish(next, started: started)
+        observeDirectRegistrationEpochs(next, vault: vault, store: store)
         // "Move to device" follows its own per-installation revision, only when the gateway sends one (zero extra requests
         // otherwise, and never on the global revision).
         handoffClient.observe(handoffRevision: next.handoffRevision, hostedAccounts: Array(Set(bindings.map(\.accountID))).sorted())
+    }
+
+    /// First observed epoch establishes a baseline; only a subsequent increase while this device is the direct master
+    /// triggers a fresh REGISTER so single-contact PBXs restore this device's binding after a peer withdraws.
+    private func observeDirectRegistrationEpochs(_ observation: HostedRealtimeSnapshot, vault: HostedVault, store: AppStore) {
+        var nextEpochs: [String: Int64] = [:]
+        var toRecover: [AccountID] = []
+        let own = vault.session.installationID
+        for account in observation.accounts {
+            guard let epoch = account.directRegistrationEpoch else { continue }
+            guard let binding = bindings.first(where: { $0.accountID == account.accountID }),
+                  !isHosted(binding.profileID), !routePending.contains(binding.profileID) else { continue }
+            nextEpochs[account.accountID] = epoch
+            guard let previous = directEpochs[account.accountID], epoch > previous else { continue }
+            guard account.master?.installationID == own else { continue }
+            guard case .running = store.state.engine, store.state.network == .online,
+                  store.state.liveCalls.isEmpty,
+                  let profile = store.state.profiles.first(where: { $0.id == binding.profileID }),
+                  profile.settings.enabled,
+                  let engineID = profile.engineID,
+                  store.state.registration(of: profile)?.registration != .inProgress else { continue }
+            toRecover.append(engineID)
+        }
+        directEpochs = nextEpochs
+        for engineID in toRecover {
+            Task { @MainActor [weak store] in
+                await store?.setRegistered(true, for: engineID)
+            }
+        }
     }
 }

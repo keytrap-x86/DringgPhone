@@ -4,6 +4,7 @@ import json
 import math
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -197,13 +198,19 @@ class ConfigurationWorker:
 
     def run(self, stop):
         next_maintenance = 0.0
+        next_dns_refresh = time.monotonic() + 300
         while not stop.is_set():
             try:
-                if time.monotonic() >= next_maintenance:
+                now = time.monotonic()
+                if now >= next_maintenance:
                     self.registry.maintenance()
-                    next_maintenance = time.monotonic() + 60
+                    next_maintenance = now + 60
+                if now >= next_dns_refresh:
+                    self.registry.refresh_provider_addresses()
+                    next_dns_refresh = now + 300
                 self.apply_once()
-            except Exception:
-                # Neither native output nor exceptions are safe to log; private configs contain provider credentials.
-                pass
+            except Exception as exc:
+                # Neither native output nor exception messages are safe to log; private configs contain provider credentials.
+                sys.stderr.write(f"dringg-config-worker: reconcile error ({type(exc).__name__})\n")
+                sys.stderr.flush()
             stop.wait(2)

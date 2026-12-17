@@ -101,7 +101,7 @@ class Api:
             # Re-read ownership, credentials and generation after waiting. Concurrent mutation/revocation must not
             # return an old credential response, and unrelated unapplied changes conservatively share the deadline.
 
-    def dispatch(self, method: str, path: str, bearer: str, body: dict, peer="local", *, legacy_realtime=False, gateway_ready=None, direct_recovery=False, handoff=False):
+    def dispatch(self, method: str, path: str, bearer: str, body: dict, peer="local", *, legacy_realtime=False, gateway_ready=None, direct_recovery=False, handoff=False, provider_status=False):
         started = self.clock()
         self.peer_rates.check("peer:" + peer, 1024)
         if path == "/healthz" and method == "GET":
@@ -145,7 +145,7 @@ class Api:
                 self._realtime_active.add(principal.installation_id)
             try:
                 snapshot = self.registry.realtime_sync(principal, body, gateway_ready=None if legacy_realtime else gateway_ready,
-                                                       direct_recovery=direct_recovery, handoff=handoff)
+                                                       direct_recovery=direct_recovery, handoff=handoff, provider_status=provider_status)
                 return 200, dict(snapshot, lease_seconds=15) if legacy_realtime else snapshot
             finally:
                 with self._realtime_lock:
@@ -165,7 +165,7 @@ class Api:
                 return 200, getattr(self.registry, "handoff_" + action)(principal, body)
         if path == "/v1/realtime/master" and method == "POST":
             self.rates.check("master-selection:" + principal.installation_id, 20)
-            snapshot = self.registry.select_master(principal, body, direct_recovery=direct_recovery)
+            snapshot = self.registry.select_master(principal, body, direct_recovery=direct_recovery, provider_status=provider_status)
             return 200, dict(snapshot, lease_seconds=15) if legacy_realtime else snapshot
         if path == "/v1/accounts":
             if method == "GET":
@@ -315,6 +315,8 @@ class Handler(BaseHTTPRequestHandler):
             require(len(recovery_headers) <= 1 and (not recovery_headers or recovery_headers[0] == "1"), "invalid_direct_recovery")
             handoff_headers = self.headers.get_all("X-Dringg-Realtime-Handoff", [])
             require(len(handoff_headers) <= 1 and (not handoff_headers or handoff_headers[0] == "1"), "invalid_handoff_header")
+            provider_status_headers = self.headers.get_all("X-Dringg-Realtime-Provider-Status", [])
+            require(len(provider_status_headers) <= 1 and (not provider_status_headers or provider_status_headers[0] == "1"), "invalid_provider_status")
             gateway_headers = self.headers.get_all("X-Dringg-Realtime-Gateway-Ready", [])
             require(len(gateway_headers) <= 1, "invalid_gateway_ready")
             gateway_header = gateway_headers[0] if gateway_headers else ""
@@ -337,7 +339,8 @@ class Handler(BaseHTTPRequestHandler):
                         raise GatewayError(400, "invalid_proxy_header") from None
             status, result = self.server.api.dispatch(self.command, parts.path, bearer, self._body(), peer,
                                                      legacy_realtime=not lease_headers, gateway_ready=set(gateway_accounts),
-                                                     direct_recovery=bool(recovery_headers), handoff=bool(handoff_headers))
+                                                     direct_recovery=bool(recovery_headers), handoff=bool(handoff_headers),
+                                                     provider_status=bool(provider_status_headers))
         except GatewayError as error:
             status, result = error.status, {"error": error.code}
             retry_after = error.retry_after

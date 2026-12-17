@@ -48,6 +48,7 @@ class HostedGatewayHttpClientRecoveryTest {
             assertEquals(listOf(URI("https://gateway.example/v1/realtime/${if (master) "master" else "sync"}")), opened)
             assertEquals("POST", connection.requestMethod)
             assertEquals("1", connection.getRequestProperty("X-Dringg-Realtime-Direct-Recovery"))
+            assertEquals("1", connection.getRequestProperty("X-Dringg-Realtime-Provider-Status"))
             assertEquals("3", connection.getRequestProperty("X-Dringg-Realtime-Lease"))
             assertEquals(1_250, connection.connectTimeout); assertEquals(1_750, connection.readTimeout)
             assertFalse(connection.instanceFollowRedirects)
@@ -82,7 +83,34 @@ class HostedGatewayHttpClientRecoveryTest {
         assertEquals("DELETE", delete.requestMethod)
         assertEquals("/v1/accounts/$remote", opened.single().path)
         assertNull(delete.getRequestProperty("X-Dringg-Realtime-Direct-Recovery"))
+        assertNull(delete.getRequestProperty("X-Dringg-Realtime-Provider-Status"))
         assertEquals(5_000, delete.readTimeout); assertTrue(delete.disconnected)
+    }
+
+    @Test fun negotiatedProviderStatusAndObservedAtAreParsedStrictly() {
+        val okPayload = """{"revision":8,"lease_seconds":3,"accounts":[{"account_id":"$remote","label":"Office","master":{"installation_id":"$own","name":"Phone","kind":"mobile"},"direct_registration_epoch":0,"provider_status":"failed","observed_at":1700000000}],"devices":[{"installation_id":"$own","name":"Phone","kind":"mobile","online":true}]}"""
+        val okConn = Connection(okPayload)
+        val okSnap = client(okConn).realtimeSync(session, "Phone", setOf(remote), null, setOf(remote), emptySet())
+        assertEquals(HostedProviderStatus.Failed, okSnap.accounts.single().providerStatus)
+        assertEquals(1_700_000_000L, okSnap.accounts.single().observedAt)
+
+        val nullObsPayload = """{"revision":8,"lease_seconds":3,"accounts":[{"account_id":"$remote","label":"Office","master":null,"provider_status":"pending","observed_at":null}],"devices":[{"installation_id":"$own","name":"Phone","kind":"mobile","online":true}]}"""
+        val nullObsSnap = client(Connection(nullObsPayload)).realtimeSync(session, "Phone", emptySet(), null, setOf(remote), emptySet())
+        assertEquals(HostedProviderStatus.Pending, nullObsSnap.accounts.single().providerStatus)
+        assertNull(nullObsSnap.accounts.single().observedAt)
+
+        for (bad in listOf(
+            """{"revision":8,"lease_seconds":3,"accounts":[{"account_id":"$remote","label":"Office","master":null,"provider_status":"bogus","observed_at":1700000000}],"devices":[{"installation_id":"$own","name":"Phone","kind":"mobile","online":true}]}""",
+            """{"revision":8,"lease_seconds":3,"accounts":[{"account_id":"$remote","label":"Office","master":null,"provider_status":"registered"}],"devices":[{"installation_id":"$own","name":"Phone","kind":"mobile","online":true}]}""",
+            """{"revision":8,"lease_seconds":3,"accounts":[{"account_id":"$remote","label":"Office","master":null,"observed_at":1700000000}],"devices":[{"installation_id":"$own","name":"Phone","kind":"mobile","online":true}]}""",
+        )) {
+            try {
+                client(Connection(bad)).realtimeSync(session, "Phone", emptySet(), null, setOf(remote), emptySet())
+                fail("malformed provider status accepted: $bad")
+            } catch (error: HostedGatewayFailure) {
+                assertEquals(HostedGatewayProblem.Response, error.problem)
+            }
+        }
     }
 
     @Test fun publicConstructorRetainsStrictHttpsOriginValidation() {

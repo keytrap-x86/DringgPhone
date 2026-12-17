@@ -82,7 +82,9 @@ import org.dringg.app.core.presentation.Dial
 import org.dringg.app.core.presentation.Text as DgText
 import org.dringg.app.core.state.AppState
 import org.dringg.phone.R
+import org.dringg.phone.push.HostedAccountPresentation
 import org.dringg.phone.push.HostedGatewayUiState
+import org.dringg.phone.push.HostedProviderDisplay
 import org.dringg.phone.ui.DialUi
 import org.dringg.phone.ui.components.ErrorBanner
 import org.dringg.phone.ui.components.InitialsBadge
@@ -310,6 +312,37 @@ private fun AccountHeader(statuses: List<AccountStatus>, actions: KeypadActions,
                             StatePill(s.pill)
                         }
                         if (hosted != null) {
+                            if (s.profile in hosted.routed) {
+                                val desiredEnabled = hosted.desiredEnabled[s.profile] ?: false
+                                val status = hosted.accountStatuses[s.profile]
+                                val localOnly = s.profile in hosted.localAvailabilityOnly
+                                val provider = HostedAccountPresentation.provider(
+                                    if (localOnly) status?.desiredEnabled ?: true else desiredEnabled,
+                                    !localOnly && s.profile in hosted.pendingAvailability,
+                                    status,
+                                )
+                                if (provider != HostedProviderDisplay.Registered) {
+                                    val providerColor = when (provider) {
+                                        HostedProviderDisplay.Failed -> extended.statusError
+                                        HostedProviderDisplay.PausePending, HostedProviderDisplay.Unknown -> extended.statusWarn
+                                        else -> scheme.onSurfaceVariant
+                                    }
+                                    val providerText = stringResource(when (provider) {
+                                        HostedProviderDisplay.PausePending -> R.string.hosted_provider_pause_pending
+                                        HostedProviderDisplay.Disabled -> R.string.hosted_provider_disabled
+                                        HostedProviderDisplay.Registered -> R.string.hosted_provider_registered
+                                        HostedProviderDisplay.Failed -> R.string.hosted_provider_failed
+                                        HostedProviderDisplay.Connecting -> R.string.hosted_provider_connecting
+                                        HostedProviderDisplay.Unknown -> R.string.hosted_provider_unknown
+                                    })
+                                    Text(
+                                        providerText,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = providerColor,
+                                        modifier = Modifier.padding(top = 6.dp).testTag("keypadProviderStatus"),
+                                    )
+                                }
+                            }
                             val ready = app.engine == org.dringg.app.core.state.EngineStatus.Running &&
                                 profile?.settings?.enabled == true &&
                                 reg == org.dringg.app.core.domain.RegistrationState.Registered &&

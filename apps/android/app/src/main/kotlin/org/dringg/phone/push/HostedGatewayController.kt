@@ -594,12 +594,31 @@ class HostedGatewayController(
         }
         val ready = ringingReadiness().first
         incomingAuthority = IncomingAuthority(observation.received, deadline, session.installationId, masters, groups)
+        val liveStatuses = mutableMapOf<Uuid, HostedAccountStatus>()
+        val nowSeconds = statusClockSeconds()
+        for ((id, remoteId) in groups) {
+            val route = routes[id] ?: continue
+            val account = snapshot.accounts.find { it.accountId == remoteId } ?: continue
+            val providerStatus = account.providerStatus ?: continue
+            statusReceivedAt[id] = nowSeconds
+            val previous = _state.value.accountStatuses[id]
+            liveStatuses[id] = HostedAccountStatus(
+                remoteId = remoteId,
+                revision = maxOf(route.revision, previous?.revision ?: route.revision),
+                desiredEnabled = route.desiredEnabled,
+                providerStatus = providerStatus,
+                observedAt = account.observedAt,
+                configurationReady = previous?.configurationReady ?: true,
+            )
+        }
         _state.update { ui -> ui.copy(realtimeConnected = true, presenceAccounts = presenceBindings.keys,
             installationId = session.installationId, readyAccounts = groups.filterValues { it in ready }.keys,
             masterDevices = masters,
+            accountStatuses = if (liveStatuses.isEmpty()) ui.accountStatuses else ui.accountStatuses + liveStatuses,
             masterChangeProblems = ui.masterChangeProblems.filterNot { (id, _) ->
                 latestMasterModes[id] == true && id !in ui.pendingMasterChanges && masters[id]?.installationId == session.installationId
             }) }
+        expireStatuses()
         observeDirectRecovery(session, snapshot, groups)
         directRecoveryWake.trySend(Unit)
         true
